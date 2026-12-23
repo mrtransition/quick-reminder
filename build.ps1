@@ -51,7 +51,7 @@ if (-not (Test-Path -LiteralPath $ico)) {
 }
 
 $out = Join-Path $here 'QuickReminder.exe'
-$files = @('Program.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs') |
+$files = @('Program.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs') |
     ForEach-Object { Join-Path $here $_ }
 
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" "/win32icon:$ico" `

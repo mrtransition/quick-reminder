@@ -22,6 +22,7 @@ namespace QuickReminder
         System.Windows.Forms.Timer timer;
         QuickAddForm quick;
         ListForm list;
+        ReminderPopup popup;
         ToolStripMenuItem autoItem;
         EventWaitHandle showEvent;
         bool hotOk;
@@ -219,6 +220,16 @@ namespace QuickReminder
             catch { }
         }
 
+        void ShowPopup(string title, string text)
+        {
+            try
+            {
+                if (popup == null || popup.IsDisposed) popup = new ReminderPopup();
+                popup.ShowReminder(title, text, ShowList);
+            }
+            catch { }
+        }
+
         public void OpenDataFile()
         {
             try
@@ -276,10 +287,12 @@ namespace QuickReminder
                 store.Save();
                 RefreshListIfOpen();
 
+                string title, text;
                 if (due.Count == 1)
                 {
                     TaskItem it = due[0];
-                    Balloon("提醒：" + it.Content, it.Due.Value.ToString("MM-dd HH:mm") + " · 点击查看全部");
+                    title = "提醒：" + it.Content;
+                    text = it.Due.Value.ToString("MM-dd HH:mm") + " · 点击查看全部";
                 }
                 else
                 {
@@ -290,8 +303,11 @@ namespace QuickReminder
                         sb.Append(due[i].Content);
                     }
                     if (due.Count > 3) sb.Append(" 等 " + due.Count + " 条");
-                    Balloon("有 " + due.Count + " 条提醒到期", sb.ToString());
+                    title = "有 " + due.Count + " 条提醒到期";
+                    text = sb.ToString();
                 }
+                Balloon(title, text);
+                ShowPopup(title, text);
             }
             catch (Exception ex)
             {
