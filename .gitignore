@@ -1,0 +1,7 @@
+QuickReminder.exe
+config.ini
+.ccgui/
+.vs/
+bin/
+obj/
+*.pdb
