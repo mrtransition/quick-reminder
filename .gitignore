@@ -5,3 +5,6 @@ config.ini
 bin/
 obj/
 *.pdb
+
+00-inbox/
+reminders.md
