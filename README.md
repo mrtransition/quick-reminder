@@ -1,6 +1,6 @@
 # QuickReminder · 随时记录，随时提醒
 
-常驻 Windows 托盘的快速记录 + 定时提醒小工具，数据直接存进本 Obsidian 库的 `00-inbox/human/reminders.md`。
+常驻 Windows 托盘的快速记录 + 定时提醒小工具，数据保存为本地 Markdown 文件（默认程序目录下的 `reminders.md`）。
 
 ## 安装与启动
 
@@ -51,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 
 ## 数据文件
 
-`<库根目录>/00-inbox/human/reminders.md`，UTF-8 无 BOM，可直接在 Obsidian 里查看和手动编辑（程序每 2 秒检查外部修改并重载，外部修改后也会按时提醒）：
+`<数据根目录>/reminders.md`（默认与 exe 同目录），UTF-8 无 BOM，可用任意文本编辑器查看和手动编辑（程序每 2 秒检查外部修改并重载，外部修改后也会按时提醒）：
 
 ```markdown
 # 快速记录
@@ -67,8 +67,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 
 | 键 | 说明 | 默认 |
 | --- | --- | --- |
-| `vault` | Obsidian 库根目录；留空则自动从 exe 位置向上查找含 `00-inbox` 与 `AGENTS.md` 的目录 | 自动探测 |
-| `data` | 记录文件路径，相对 `vault` 或绝对路径 | `00-inbox/human/reminders.md` |
+| `base` | 数据根目录；留空则为 exe 所在目录 | 程序目录 |
+| `data` | 记录文件路径，相对 `base` 或绝对路径 | `reminders.md` |
 | `hotkey` | 全局热键，写法如 `Ctrl+Alt+R`、`Win+Shift+Space`、`Ctrl+Alt+F9` | `Ctrl+Alt+R` |
 | `autostart` | 开机自启 | `true` |
 | `snooze` | 「延后 N 分」按钮的分钟数 | `10` |

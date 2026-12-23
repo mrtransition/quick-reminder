@@ -9,8 +9,8 @@ namespace QuickReminder
 {
     public class Config
     {
-        public string VaultRoot = "";
-        public string DataRel = "00-inbox/human/reminders.md";
+        public string BaseDir = "";
+        public string DataRel = "reminders.md";
         public string Hotkey = "Ctrl+Alt+R";
         public bool AutoStart = true;
         public int SnoozeMinutes = 10;
@@ -30,35 +30,17 @@ namespace QuickReminder
             get
             {
                 string data = DataRel;
-                if (string.IsNullOrEmpty(data)) data = "00-inbox/human/reminders.md";
+                if (string.IsNullOrEmpty(data)) data = "reminders.md";
                 if (Path.IsPathRooted(data)) return data;
-                string root = VaultRoot;
+                string root = BaseDir;
                 if (string.IsNullOrEmpty(root)) root = ExeDir;
                 return Path.GetFullPath(Path.Combine(root, data.Replace('/', Path.DirectorySeparatorChar)));
             }
         }
 
-        static string DetectVault()
-        {
-            try
-            {
-                DirectoryInfo dir = new DirectoryInfo(ExeDir);
-                for (int i = 0; i < 6 && dir != null; i++)
-                {
-                    if (Directory.Exists(Path.Combine(dir.FullName, "00-inbox")) &&
-                        File.Exists(Path.Combine(dir.FullName, "AGENTS.md")))
-                        return dir.FullName;
-                    dir = dir.Parent;
-                }
-            }
-            catch { }
-            return "";
-        }
-
         public static Config Load()
         {
             Config c = new Config();
-            c.VaultRoot = DetectVault();
             bool exists = File.Exists(ConfigPath);
             if (exists)
             {
@@ -72,7 +54,7 @@ namespace QuickReminder
                         if (eq <= 0) continue;
                         string k = line.Substring(0, eq).Trim().ToLowerInvariant();
                         string v = line.Substring(eq + 1).Trim();
-                        if (k == "vault") { if (v.Length > 0) c.VaultRoot = v; }
+                        if (k == "base" || k == "vault") { if (v.Length > 0) c.BaseDir = v; }
                         else if (k == "data") { if (v.Length > 0) c.DataRel = v; }
                         else if (k == "hotkey") { if (v.Length > 0) c.Hotkey = v; }
                         else if (k == "autostart") c.AutoStart = (v == "true" || v == "1" || v == "yes");
@@ -95,8 +77,8 @@ namespace QuickReminder
             {
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("# QuickReminder 配置");
-                sb.AppendLine("# vault 留空表示自动从程序所在位置向上查找包含 00-inbox 与 AGENTS.md 的库根目录");
-                sb.AppendLine("vault=" + VaultRoot);
+                sb.AppendLine("# base 数据根目录；留空表示程序所在目录");
+                sb.AppendLine("base=" + BaseDir);
                 sb.AppendLine("data=" + DataRel);
                 sb.AppendLine("hotkey=" + Hotkey);
                 sb.AppendLine("autostart=" + (AutoStart ? "true" : "false"));
