@@ -241,12 +241,239 @@ namespace QuickReminder.Tests
             }
         }
 
+        static TaskStore TempStore(string content, string name)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "qr_p2_" + name + "_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "reminders.md");
+            if (content != null) File.WriteAllText(file, content, new UTF8Encoding(false));
+            TaskStore s = new TaskStore(file);
+            s.Load();
+            return s;
+        }
+
+        static void StructuredTests()
+        {
+            string original =
+                "# 快速记录\n\n" +
+                "- [ ] 2026-12-24 09:00 | 吃药 | @daily\n" +
+                "- [ ] 2026-12-24 09:00 | 健身 | @weekly:135\n" +
+                "- [ ] 2026-12-24 09:00 | 还信用卡 | @monthly:1\n" +
+                "- [ ] 2026-12-24 09:00 | 交报告 | #工作 #重要 !high @custom:x\n" +
+                "- [ ] 2026-12-23 18:00 | 今天待办\n" +
+                "- [ ] 2027-01-10 09:00 | 远期\n" +
+                "- [>] 2026-12-23 08:00 | 已提醒逾期\n" +
+                "- [x] 2026-12-22 08:00 | 已完成\n" +
+                "- [ ] 买牛奶 | #生活 !low\n" +
+                "- [ ] 普通 | 含竖线的旧随记\n";
+            TaskStore s = TempStore(original, "structured");
+            try
+            {
+                CheckEq("structured count", s.Items.Count.ToString(), "10");
+                TaskItem report = null, milk = null, plain = null;
+                foreach (TaskItem it in s.Items)
+                {
+                    if (it.Content == "交报告") report = it;
+                    if (it.Content == "买牛奶") milk = it;
+                    if (it.Content.StartsWith("普通 | ")) plain = it;
+                }
+                Check(report != null, "report parsed", "");
+                if (report != null)
+                {
+                    CheckEq("report priority", report.Priority, "high");
+                    Check(report.Tags.Count == 2 && report.Tags.Contains("工作") && report.Tags.Contains("重要"), "report tags", string.Join(",", report.Tags.ToArray()));
+                    Check(report.Meta.Contains("@custom:x"), "unknown token kept", string.Join(" ", report.Meta.ToArray()));
+                    CheckEq("report display", report.DisplayText, "交报告 #工作 #重要 !high @custom:x");
+                }
+                Check(milk != null && milk.Priority == "low" && milk.Tags.Contains("生活"), "untimed meta parsed", milk == null ? "null" : milk.DisplayText);
+                Check(plain != null && plain.Content == "普通 | 含竖线的旧随记" && plain.Meta.Count == 0, "legacy pipe content preserved", plain == null ? "null" : plain.Content);
+
+                s.Save();
+                TaskStore s2 = new TaskStore(s.FilePath);
+                s2.Load();
+                string text = File.ReadAllText(s.FilePath, Encoding.UTF8);
+                Check(text.Contains("- [ ] 2026-12-24 09:00 | 交报告 | #工作 #重要 !high @custom:x"), "meta roundtrip line", text);
+                Check(text.Contains("- [ ] 买牛奶 | #生活 !low"), "untimed meta roundtrip", text);
+                Check(text.Contains("- [ ] 普通 | 含竖线的旧随记"), "legacy line roundtrip", text);
+                CheckEq("reload count", s2.Items.Count.ToString(), "10");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "structured exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
+        static void PrioritySortTests()
+        {
+            string original =
+                "# 快速记录\n\n" +
+                "- [ ] 低优先 | !low\n" +
+                "- [ ] 高优先 | !high\n" +
+                "- [ ] 普通优先\n" +
+                "- [ ] 普通优先2 | !normal\n";
+            TaskStore s = TempStore(original, "sort");
+            try
+            {
+                s.Save();
+                TaskStore s2 = new TaskStore(s.FilePath);
+                s2.Load();
+                CheckEq("priority order first", s2.Items[0].Content, "高优先");
+                CheckEq("priority order last", s2.Items[3].Content, "低优先");
+                bool mid1 = s2.Items[1].Content.StartsWith("普通优先");
+                bool mid2 = s2.Items[2].Content.StartsWith("普通优先");
+                Check(mid1 && mid2, "priority order middle", s2.Items[1].Content + "," + s2.Items[2].Content);
+            }
+            catch (Exception ex)
+            {
+                Check(false, "sort exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
+        static void CompleteRepeat(TaskItem it, DateTime now, out TaskItem next)
+        {
+            TaskStore s = TempStore("", "repeat");
+            try
+            {
+                s.Items.Add(it);
+                next = s.Complete(it, now);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
+        static void RepeatTests()
+        {
+            DateTime now = new DateTime(2026, 12, 23, 9, 0, 0);
+            try
+            {
+                TaskItem daily = TestItem("吃药", new DateTime(2026, 12, 23, 10, 0, 0), "@daily");
+                TaskItem next;
+                CompleteRepeat(daily, now, out next);
+                Check(daily.Status == 2, "daily completed", "");
+                Check(next != null && next.Due.Value == new DateTime(2026, 12, 24, 10, 0, 0) && next.Status == 0, "daily next", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+                Check(next != null && next.Meta.Contains("@daily"), "daily meta copied", "");
+
+                TaskItem overdue = TestItem("吃药", new DateTime(2026, 12, 20, 10, 0, 0), "@daily");
+                CompleteRepeat(overdue, new DateTime(2026, 12, 23, 11, 0, 0), out next);
+                Check(next != null && next.Due.Value == new DateTime(2026, 12, 24, 10, 0, 0), "daily catch-up", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+
+                TaskItem weekly = TestItem("健身", new DateTime(2026, 12, 23, 9, 0, 0), "@weekly:135");
+                CompleteRepeat(weekly, new DateTime(2026, 12, 23, 8, 0, 0), out next);
+                Check(next != null && next.Due.Value == new DateTime(2026, 12, 25, 9, 0, 0), "weekly next fri", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+                TaskItem weekly2 = TestItem("健身", new DateTime(2026, 12, 23, 9, 0, 0), "@weekly:135");
+                CompleteRepeat(weekly2, new DateTime(2026, 12, 26, 9, 0, 0), out next);
+                Check(next != null && next.Due.Value == new DateTime(2026, 12, 28, 9, 0, 0), "weekly catch-up mon", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+
+                TaskItem monthly = TestItem("还信用卡", new DateTime(2026, 12, 23, 9, 0, 0), "@monthly:1");
+                CompleteRepeat(monthly, new DateTime(2026, 12, 23, 8, 0, 0), out next);
+                Check(next != null && next.Due.Value == new DateTime(2027, 1, 1, 9, 0, 0), "monthly day 1", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+                TaskItem monthly31 = TestItem("月末", new DateTime(2027, 1, 31, 9, 0, 0), "@monthly:31");
+                CompleteRepeat(monthly31, new DateTime(2027, 1, 31, 8, 0, 0), out next);
+                Check(next != null && next.Due.Value == new DateTime(2027, 2, 28, 9, 0, 0), "monthly clamp feb", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+
+                TaskItem invalid = TestItem("无效", new DateTime(2026, 12, 23, 10, 0, 0), "@yearly");
+                CompleteRepeat(invalid, now, out next);
+                Check(invalid.Status == 2 && next == null, "invalid repeat no next", next == null ? "null" : next.Due.Value.ToString("yyyy-MM-dd HH:mm"));
+
+                TaskItem once = TestItem("一次性", new DateTime(2026, 12, 23, 10, 0, 0), null);
+                CompleteRepeat(once, now, out next);
+                Check(once.Status == 2 && next == null, "once completed no next", "");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "repeat exception", ex.Message);
+            }
+        }
+
+        static TaskItem TestItem(string content, DateTime due, string repeatToken)
+        {
+            TaskItem it = new TaskItem();
+            it.Content = content;
+            it.Due = due;
+            it.Status = 0;
+            if (repeatToken != null) it.Meta.Add(repeatToken);
+            return it;
+        }
+
+        static void ViewTests()
+        {
+            string original =
+                "# 快速记录\n\n" +
+                "- [ ] 2026-12-23 18:00 | 今天晚些\n" +
+                "- [ ] 2026-12-24 09:00 | 明天\n" +
+                "- [ ] 2027-01-10 09:00 | 远期\n" +
+                "- [>] 2026-12-23 08:00 | 已提醒逾期\n" +
+                "- [ ] 2026-12-22 08:00 | 待办逾期\n" +
+                "- [x] 2026-12-23 09:00 | 已完成\n" +
+                "- [ ] 2026-12-30 09:00 | 即将到期边界\n" +
+                "- [ ] 买牛奶\n";
+            TaskStore s = TempStore(original, "view");
+            try
+            {
+                DateTime now = new DateTime(2026, 12, 23, 10, 0, 0);
+                List<TaskItem> all = s.Filter(TaskView.All, now);
+                CheckEq("view all", all.Count.ToString(), "8");
+                List<TaskItem> today = s.Filter(TaskView.Today, now);
+                Check(today.Count == 2, "view today", today.Count.ToString());
+                bool hasTonight = false, hasReminded = false;
+                foreach (TaskItem it in today)
+                {
+                    if (it.Content == "今天晚些") hasTonight = true;
+                    if (it.Content == "已提醒逾期") hasReminded = true;
+                }
+                Check(hasTonight && hasReminded, "view today contents", "");
+                List<TaskItem> overdue = s.Filter(TaskView.Overdue, now);
+                Check(overdue.Count == 2, "view overdue", overdue.Count.ToString());
+                bool hasStatus1 = false, hasStatus0 = false;
+                foreach (TaskItem it in overdue)
+                {
+                    if (it.Content == "已提醒逾期" && it.Status == 1) hasStatus1 = true;
+                    if (it.Content == "待办逾期" && it.Status == 0) hasStatus0 = true;
+                }
+                Check(hasStatus1 && hasStatus0, "view overdue statuses", "");
+                List<TaskItem> upcoming = s.Filter(TaskView.Upcoming, now);
+                Check(upcoming.Count == 3, "view upcoming", upcoming.Count.ToString());
+                bool future = false, boundary = false, tonight = false;
+                foreach (TaskItem it in upcoming)
+                {
+                    if (it.Content == "明天") future = true;
+                    if (it.Content == "即将到期边界") boundary = true;
+                    if (it.Content == "今天晚些") tonight = true;
+                }
+                Check(future && boundary && tonight, "view upcoming contents", "");
+                Check(!s.Filter(TaskView.Overdue, now).Exists(it => it.Content == "即将到期边界"), "boundary not overdue", "");
+                Check(s.Filter(TaskView.All, now).Count == s.Items.Count, "view all does not mutate", "");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "view exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
         static int Main(string[] args)
         {
             ParsingTests();
             StorageTests();
             WebhookTests();
             LogTests();
+            StructuredTests();
+            PrioritySortTests();
+            RepeatTests();
+            ViewTests();
             Console.WriteLine("单元测试完成：通过 " + pass + "，失败 " + fail);
             return fail == 0 ? 0 : 1;
         }

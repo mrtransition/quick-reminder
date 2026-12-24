@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -10,10 +11,13 @@ namespace QuickReminder
         TrayHost host;
         TaskStore store;
         ListBox lst;
-        Panel bottom;
+        Panel topPanel, bottom;
         TextBox addTxt;
         Button addBtn, btnToggle, btnSnooze1, btnSnooze2, btnDel, btnOpen, btnClose;
+        Button btnViewAll, btnViewToday, btnViewSoon, btnViewOverdue;
         Font badgeFont, timeFont, strikeFont;
+        TaskView view = TaskView.All;
+        List<TaskItem> visible = new List<TaskItem>();
 
         public ListForm(TrayHost host, TaskStore store)
         {
@@ -48,13 +52,33 @@ namespace QuickReminder
             lst.KeyDown += Lst_KeyDown;
             lst.Paint += delegate(object s, PaintEventArgs e)
             {
-                if (store.Items.Count == 0)
+                if (visible.Count == 0)
                 {
+                    string empty = view == TaskView.All ? "暂无记录 · 在下方输入框记录第一条" : "当前视图暂无记录";
                     Rectangle r = new Rectangle(0, 28, lst.ClientSize.Width, 30);
-                    TextRenderer.DrawText(e.Graphics, "暂无记录 · 在下方输入框记录第一条", lst.Font, r, Ui.TextFaint,
+                    TextRenderer.DrawText(e.Graphics, empty, lst.Font, r, Ui.TextFaint,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
             };
+
+            topPanel = new Panel();
+            topPanel.Dock = DockStyle.Top;
+            topPanel.Height = 42;
+            topPanel.BackColor = Color.FromArgb(248, 250, 252);
+            topPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Ui.Line))
+                    e.Graphics.DrawLine(p, 0, topPanel.Height - 1, topPanel.Width, topPanel.Height - 1);
+            };
+
+            btnViewAll = MakeViewButton("全部", 12, delegate { SetView(TaskView.All); });
+            btnViewToday = MakeViewButton("今天", 82, delegate { SetView(TaskView.Today); });
+            btnViewSoon = MakeViewButton("即将到期", 152, delegate { SetView(TaskView.Upcoming); });
+            btnViewOverdue = MakeViewButton("已逾期", 242, delegate { SetView(TaskView.Overdue); });
+            topPanel.Controls.Add(btnViewAll);
+            topPanel.Controls.Add(btnViewToday);
+            topPanel.Controls.Add(btnViewSoon);
+            topPanel.Controls.Add(btnViewOverdue);
 
             bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
@@ -122,7 +146,42 @@ namespace QuickReminder
 
             Controls.Add(lst);
             Controls.Add(bottom);
+            Controls.Add(topPanel);
             LayoutBottom();
+            UpdateViewButtons();
+        }
+
+        Button MakeViewButton(string text, int x, EventHandler onClick)
+        {
+            Button b = Ui.FlatButton(text);
+            b.Location = new Point(x, 8);
+            b.Size = new Size(64, 26);
+            b.Font = new Font(Ui.FontName, 9F);
+            b.Click += onClick;
+            if (text == "即将到期") b.Size = new Size(84, 26);
+            return b;
+        }
+
+        void SetView(TaskView v)
+        {
+            view = v;
+            RefreshList();
+            UpdateViewButtons();
+        }
+
+        void UpdateViewButtons()
+        {
+            Button[] all = new Button[] { btnViewAll, btnViewToday, btnViewSoon, btnViewOverdue };
+            TaskView[] views = new TaskView[] { TaskView.All, TaskView.Today, TaskView.Upcoming, TaskView.Overdue };
+            for (int i = 0; i < all.Length; i++)
+            {
+                bool active = views[i] == view;
+                all[i].BackColor = active ? Ui.Accent : Color.White;
+                all[i].ForeColor = active ? Color.White : Ui.TextMain;
+                all[i].FlatAppearance.MouseOverBackColor = active ? Ui.AccentDark : Color.FromArgb(241, 245, 249);
+                all[i].FlatAppearance.MouseDownBackColor = active ? Color.FromArgb(55, 48, 163) : Color.FromArgb(226, 232, 240);
+                all[i].Invalidate();
+            }
         }
 
         void LayoutBottom()
@@ -152,26 +211,28 @@ namespace QuickReminder
         TaskItem SelectedItem()
         {
             int i = lst.SelectedIndex;
-            if (i < 0 || i >= store.Items.Count) return null;
-            return store.Items[i];
+            if (i < 0 || i >= visible.Count) return null;
+            return visible[i];
         }
 
         public void RefreshList()
         {
+            visible = store.Filter(view, DateTime.Now);
             int sel = lst.SelectedIndex;
             lst.BeginUpdate();
             try
             {
                 lst.Items.Clear();
-                for (int i = 0; i < store.Items.Count; i++) lst.Items.Add("");
+                for (int i = 0; i < visible.Count; i++) lst.Items.Add("");
             }
             finally
             {
                 lst.EndUpdate();
             }
-            if (store.Items.Count == 0) return;
+            Text = "快速记录 · 待办与提醒 (" + visible.Count + ")";
+            if (visible.Count == 0) return;
             if (sel < 0) sel = 0;
-            if (sel >= store.Items.Count) sel = store.Items.Count - 1;
+            if (sel >= visible.Count) sel = visible.Count - 1;
             lst.SelectedIndex = sel;
         }
 
@@ -190,7 +251,16 @@ namespace QuickReminder
         {
             TaskItem it = SelectedItem();
             if (it == null || it.Raw) return;
-            it.Status = it.Status == 2 ? 0 : 2;
+            if (it.Status == 2)
+            {
+                it.Status = 0;
+            }
+            else
+            {
+                TaskItem next = store.Complete(it, DateTime.Now);
+                if (next != null)
+                    host.Balloon("已生成下一次提醒 · " + next.Due.Value.ToString("yyyy-MM-dd HH:mm"), next.Content);
+            }
             host.SaveStore();
         }
 
@@ -209,7 +279,7 @@ namespace QuickReminder
         {
             TaskItem it = SelectedItem();
             if (it == null) return;
-            DialogResult r = MessageBox.Show(this, "删除这条记录？\n\n" + it.Content, "快速记录",
+            DialogResult r = MessageBox.Show(this, "删除这条记录？\n\n" + it.DisplayText, "快速记录",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (r != DialogResult.Yes) return;
             store.Remove(it);
@@ -258,8 +328,8 @@ namespace QuickReminder
 
         void Lst_DrawItem(object sender, DrawItemEventArgs e)
         {
-            if (e.Index < 0 || e.Index >= store.Items.Count) return;
-            TaskItem it = store.Items[e.Index];
+            if (e.Index < 0 || e.Index >= visible.Count) return;
+            TaskItem it = visible[e.Index];
             bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
             bool done = it.Status == 2;
             DateTime now = DateTime.Now;
@@ -333,7 +403,7 @@ namespace QuickReminder
             Rectangle cr = new Rectangle(210, e.Bounds.Y, e.Bounds.Width - 210 - 10, e.Bounds.Height);
             Font cf = done ? strikeFont : lst.Font;
             Color cc = done ? Ui.TextFaint : Ui.TextMain;
-            TextRenderer.DrawText(e.Graphics, it.Content, cf, cr, cc,
+            TextRenderer.DrawText(e.Graphics, it.DisplayText, cf, cr, cc,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
 
