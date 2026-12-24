@@ -5,6 +5,10 @@ config.ini
 bin/
 obj/
 *.pdb
+SHA256SUMS.txt
+QuickReminder.log
+.quickreminder.version
+*.backup-*
 
 00-inbox/
 reminders.md

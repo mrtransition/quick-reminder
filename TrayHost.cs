@@ -37,6 +37,9 @@ namespace QuickReminder
         public TrayHost()
         {
             cfg = Config.Load();
+            Log.Init(cfg.LogEnabled, Path.Combine(Config.ExeDir, "QuickReminder.log"));
+            Log.Info("startup", "version=" + BuildInfo.Version + " hotkey=" + cfg.Hotkey + " webhook=" + (WebhookNotifier.IsEnabled(cfg) ? "on" : "off"));
+            UpgradeBackup.CheckAndBackup(cfg.DataPath, BuildInfo.Version);
             store = new TaskStore(cfg.DataPath);
             store.Load();
             AutoStart.Set(cfg.AutoStart);
@@ -190,6 +193,7 @@ namespace QuickReminder
             if (p.Content.Length == 0) return;
             store.Add(p.Content, p.Due);
             SaveStore();
+            Log.Info("quick_add", "confidence=" + p.Confidence + " due=" + (p.Due.HasValue ? p.Due.Value.ToString("yyyy-MM-dd HH:mm") : "none"));
             if (p.Due.HasValue)
                 Balloon("提醒已设定 · " + TimeParser.DescribeDue(p.Due.Value, DateTime.Now), p.Content);
             else
@@ -306,11 +310,14 @@ namespace QuickReminder
                     title = "有 " + due.Count + " 条提醒到期";
                     text = sb.ToString();
                 }
+                Log.Info("reminder_due", "count=" + due.Count);
                 Balloon(title, text);
                 ShowPopup(title, text);
+                WebhookNotifier.NotifyAsync(cfg, title, text);
             }
             catch (Exception ex)
             {
+                Log.Error("tick_failed", "", ex);
                 Debug.WriteLine(ex);
             }
             finally

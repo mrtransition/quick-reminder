@@ -189,7 +189,7 @@ namespace QuickReminder
         void ToggleSelected()
         {
             TaskItem it = SelectedItem();
-            if (it == null) return;
+            if (it == null || it.Raw) return;
             it.Status = it.Status == 2 ? 0 : 2;
             host.SaveStore();
         }
@@ -197,7 +197,7 @@ namespace QuickReminder
         void Snooze(TimeSpan span)
         {
             TaskItem it = SelectedItem();
-            if (it == null) return;
+            if (it == null || it.Raw) return;
             DateTime t = TimeParser.RoundToMinute(DateTime.Now.Add(span));
             it.Due = t;
             it.Status = 0;

@@ -4,10 +4,19 @@ using System.Text.RegularExpressions;
 
 namespace QuickReminder
 {
+    public enum ParseConfidence
+    {
+        High = 0,
+        Medium = 1,
+        Low = 2
+    }
+
     public class ParsedInput
     {
         public string Content = "";
         public DateTime? Due;
+        public ParseConfidence Confidence = ParseConfidence.Low;
+        public string ConfidenceHint = "";
     }
 
     public static class TimeParser
@@ -178,10 +187,12 @@ namespace QuickReminder
             }
         }
 
-        static bool TryParseAt(string str, DateTime now, out DateTime? due, out string rest)
+        static bool TryParseAt(string str, DateTime now, out DateTime? due, out string rest, out ParseConfidence conf, out string hint)
         {
             due = null;
             rest = null;
+            conf = ParseConfidence.Medium;
+            hint = "";
             if (string.IsNullOrEmpty(str)) return false;
             Match m;
 
@@ -205,6 +216,8 @@ namespace QuickReminder
                 }
                 due = RoundToMinute(d);
                 rest = str.Substring(m.Length);
+                conf = ParseConfidence.Medium;
+                hint = "相对时间";
                 return true;
             }
 
@@ -229,6 +242,8 @@ namespace QuickReminder
                 {
                     due = tm.Apply(now.Date.AddDays(dayOffset), forced);
                     rest = remTrim.Substring(tm.Length);
+                    conf = ParseConfidence.High;
+                    hint = "";
                     return true;
                 }
 
@@ -247,6 +262,8 @@ namespace QuickReminder
                 else if (dw == "明晚") due = now.Date.AddDays(1).AddHours(20);
                 else due = now.Date.AddDays(1).AddHours(8); // 明早/明晨
                 rest = rem;
+                conf = ParseConfidence.Medium;
+                hint = "未写具体时刻，默认 " + due.Value.ToString("HH:mm");
                 return true;
             }
 
@@ -268,11 +285,15 @@ namespace QuickReminder
                         {
                             due = tm.Apply(date, null);
                             rest = rem.Substring(tm.Length);
+                            conf = ParseConfidence.High;
+                            hint = "";
                         }
                         else
                         {
                             due = date.AddHours(9);
                             rest = str.Substring(m.Length);
+                            conf = ParseConfidence.Medium;
+                            hint = "未写具体时刻，默认 09:00";
                         }
                         return true;
                     }
@@ -302,6 +323,8 @@ namespace QuickReminder
                         {
                             due = tm.Apply(date, null);
                             rest = rem.Substring(tm.Length);
+                            conf = ParseConfidence.High;
+                            hint = "";
                         }
                         else
                         {
@@ -309,6 +332,8 @@ namespace QuickReminder
                             if (date.Date == now.Date && t <= now) t = date.AddHours(18);
                             due = t;
                             rest = str.Substring(m.Length);
+                            conf = ParseConfidence.Medium;
+                            hint = "未写具体时刻，默认 " + t.ToString("HH:mm");
                         }
                         return true;
                     }
@@ -341,6 +366,8 @@ namespace QuickReminder
                 {
                     due = tm.Apply(date, null);
                     rest = rem.Substring(tm.Length);
+                    conf = ParseConfidence.High;
+                    hint = "";
                 }
                 else
                 {
@@ -348,6 +375,8 @@ namespace QuickReminder
                     if (t <= now) t = t.AddDays(7);
                     due = t;
                     rest = str.Substring(m.Length);
+                    conf = ParseConfidence.Medium;
+                    hint = "未写具体时刻，默认 09:00";
                 }
                 return true;
             }
@@ -360,6 +389,8 @@ namespace QuickReminder
                 if (res <= now) res = res.AddDays(1);
                 due = res;
                 rest = str.Substring(only.Length);
+                conf = ParseConfidence.High;
+                hint = "";
                 return true;
             }
 
@@ -386,18 +417,24 @@ namespace QuickReminder
 
             DateTime? due;
             string rest;
-            if (TryParseAt(s, now, out due, out rest))
+            ParseConfidence conf;
+            string hint;
+            if (TryParseAt(s, now, out due, out rest, out conf, out hint))
             {
                 string content = CleanContent(rest);
                 if (content.Length > 0)
                 {
                     r.Due = due;
                     r.Content = content;
+                    r.Confidence = conf;
+                    r.ConfidenceHint = hint;
                     return r;
                 }
                 // 例如只输入了“明天”，按随记处理
                 r.Due = null;
                 r.Content = CleanContent(s);
+                r.Confidence = ParseConfidence.Low;
+                r.ConfidenceHint = "未填写事项内容，将作为随记保存";
                 return r;
             }
 
@@ -409,18 +446,24 @@ namespace QuickReminder
                 if ("-/:.：。、月日号年点时分秒".IndexOf(prev) >= 0) continue;
                 DateTime? d2;
                 string rem2;
-                if (TryParseAt(s.Substring(i), now, out d2, out rem2))
+                ParseConfidence conf2;
+                string hint2;
+                if (TryParseAt(s.Substring(i), now, out d2, out rem2, out conf2, out hint2))
                 {
                     string content = CleanContent(s.Substring(0, i) + " " + rem2);
                     if (content.Length == 0) content = CleanContent(s);
                     r.Due = d2;
                     r.Content = content;
+                    r.Confidence = conf2;
+                    r.ConfidenceHint = hint2;
                     return r;
                 }
             }
 
             r.Due = null;
             r.Content = CleanContent(s);
+            r.Confidence = ParseConfidence.Low;
+            r.ConfidenceHint = "未识别时间，将作为随记保存；可补充如：明天9点";
             return r;
         }
 

@@ -11,6 +11,8 @@ namespace QuickReminder
         public string Content = "";
         public DateTime? Due;
         public int Status; // 0 待办/待提醒, 1 已提醒, 2 已完成
+        public bool Raw;
+        public string RawLine = "";
     }
 
     public class TaskStore
@@ -57,19 +59,45 @@ namespace QuickReminder
                 text = sr.ReadToEnd();
             }
             string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            bool inComment = false;
+            bool seenTask = false;
             foreach (string raw in lines)
             {
                 string line = raw.TrimEnd();
-                if (line.Length < 7) continue;
-                if (line[0] != '-' || line[1] != ' ' || line[2] != '[' || line[4] != ']' || line[5] != ' ') continue;
+                string trim = line.Trim();
+                if (inComment)
+                {
+                    if (trim.IndexOf("-->", StringComparison.Ordinal) >= 0) inComment = false;
+                    continue;
+                }
+                if (!seenTask && (trim.Length == 0 || trim.StartsWith("#")))
+                    continue;
+                if (!seenTask && trim.StartsWith("<!--"))
+                {
+                    if (trim.IndexOf("-->", StringComparison.Ordinal) < 0) inComment = true;
+                    continue;
+                }
+                if (line.Length < 7 || line[0] != '-' || line[1] != ' ' || line[2] != '[' || line[4] != ']' || line[5] != ' ')
+                {
+                    if (trim.Length > 0) list.Add(RawItem(line));
+                    continue;
+                }
                 char st = line[3];
                 int status;
                 if (st == ' ') status = 0;
                 else if (st == '>') status = 1;
                 else if (st == 'x' || st == 'X') status = 2;
-                else continue;
+                else
+                {
+                    list.Add(RawItem(line));
+                    continue;
+                }
                 string body = line.Substring(6).Trim();
-                if (body.Length == 0) continue;
+                if (body.Length == 0)
+                {
+                    list.Add(RawItem(line));
+                    continue;
+                }
                 TaskItem it = new TaskItem();
                 it.Status = status;
                 DateTime dt;
@@ -84,15 +112,31 @@ namespace QuickReminder
                     it.Due = null;
                     it.Content = body;
                 }
-                if (it.Content.Length == 0) continue;
+                if (it.Content.Length == 0)
+                {
+                    list.Add(RawItem(line));
+                    continue;
+                }
+                seenTask = true;
                 list.Add(it);
             }
             Items = list;
             LastWriteUtc = File.GetLastWriteTimeUtc(FilePath);
         }
 
+        static TaskItem RawItem(string line)
+        {
+            TaskItem it = new TaskItem();
+            it.Raw = true;
+            it.RawLine = line;
+            it.Content = line.Trim();
+            it.Status = 0;
+            return it;
+        }
+
         int Rank(TaskItem i)
         {
+            if (i.Raw) return 3;
             if (i.Status == 2) return 2;
             if (i.Due.HasValue) return 0;
             return 1;
@@ -119,6 +163,11 @@ namespace QuickReminder
             sb.Append(Header);
             foreach (TaskItem it in Items)
             {
+                if (it.Raw)
+                {
+                    sb.Append(it.RawLine).Append('\n');
+                    continue;
+                }
                 string mark = it.Status == 2 ? "x" : (it.Status == 1 ? ">" : " ");
                 string body = it.Content.Replace("\r", " ").Replace("\n", " ").Trim();
                 if (it.Due.HasValue)
@@ -151,6 +200,7 @@ namespace QuickReminder
         public TaskItem Add(string content, DateTime? due)
         {
             TaskItem it = new TaskItem();
+            it.Raw = false;
             it.Content = content.Trim();
             it.Due = due;
             it.Status = due.HasValue && due.Value <= DateTime.Now ? 0 : 0;

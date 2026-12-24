@@ -55,6 +55,7 @@ namespace QuickReminder
 
             preview = new Label();
             preview.AutoSize = false;
+            preview.AutoEllipsis = true;
             preview.Location = new Point(18, 60);
             preview.Size = new Size(360, 22);
             preview.Font = new Font(Ui.FontName, 9F);
@@ -170,13 +171,22 @@ namespace QuickReminder
             ParsedInput p = TimeParser.Parse(text, DateTime.Now);
             if (p.Due.HasValue && p.Content.Length > 0)
             {
-                preview.ForeColor = Ui.Accent;
-                preview.Text = "提醒时间 " + p.Due.Value.ToString("yyyy-MM-dd HH:mm") + "  " + TimeParser.DescribeDue(p.Due.Value, DateTime.Now);
+                string when = TimeParser.DescribeDue(p.Due.Value, DateTime.Now);
+                if (p.Confidence == ParseConfidence.High)
+                {
+                    preview.ForeColor = Ui.Accent;
+                    preview.Text = "提醒时间 " + when;
+                }
+                else
+                {
+                    preview.ForeColor = Color.FromArgb(180, 83, 9);
+                    preview.Text = "默认提醒 " + when + (string.IsNullOrEmpty(p.ConfidenceHint) ? "" : " · " + p.ConfidenceHint) + "（Enter 直接保存）";
+                }
             }
             else
             {
                 preview.ForeColor = Ui.TextSub;
-                preview.Text = "随记 · 不设提醒";
+                preview.Text = string.IsNullOrEmpty(p.ConfidenceHint) ? "随记 · 不设提醒" : "随记 · " + p.ConfidenceHint;
             }
         }
 

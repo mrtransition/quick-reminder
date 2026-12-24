@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        shell: powershell
+        run: .\build.ps1 -Test
+      - name: Selftest
+        shell: powershell
+        run: .\QuickReminder.exe --selftest
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickReminder
+          path: |
+            QuickReminder.exe
+            SHA256SUMS.txt
+            CHANGELOG.md

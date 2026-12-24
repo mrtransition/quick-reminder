@@ -5,12 +5,17 @@
 ## 安装与启动
 
 ```powershell
-# 重新编译（生成 QuickReminder.exe）
+# 重新编译（生成 QuickReminder.exe 与 SHA256SUMS.txt）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+# 编译 + 运行表驱动单元测试
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 
 # 编译 + 创建开始菜单快捷方式 + 启动
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 ```
+
+版本号来自 `VERSION`，更新日志见 `CHANGELOG.md`，回滚方式见 `docs/ROLLBACK.md`。
 
 - 首次运行默认开启「开机自启」（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`），可在托盘右键菜单关闭。
 - 程序已在运行时再次启动，会直接唤出快速记录框。
@@ -51,6 +56,18 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 
 到点未处理的事项会标成「已提醒」，不会重复弹；可在「查看全部」里双击标记完成，或点「延后 10 分 / 延后 1 时」重新计时。
 
+### 解析置信度
+
+快速记录框会实时显示解析结果，不阻塞 Enter 直接保存：
+
+- **高置信**（如 `明天9点 交报告`）：直接按明确时间保存。
+- **中置信**（仅日期/相对时间，如 `明天 买牛奶`、`30分钟后 喝水`）：提示默认时间，Enter 仍可直接接受。
+- **低置信**（未识别到时间）：按随记保存，并提示可补充时间。
+
+### Webhook 通知（可选）
+
+到点后除本地弹窗外，可向配置的 URL 发送 HTTP POST；默认关闭，失败最多重试 3 次（指数退避），不影响本地提醒状态。支持 `json`、`text`（ntfy 等）、`wecom`（企业微信机器人）、`bark`、`telegram`。设置 `webhook_hide=true` 时仅发送“有一条提醒待查看”。详见 `config.ini` 说明。
+
 ## 数据文件
 
 `<数据根目录>/reminders.md`（默认与 exe 同目录），UTF-8 无 BOM，可用任意文本编辑器查看和手动编辑（程序每 2 秒检查外部修改并重载，外部修改后也会按时提醒）：
@@ -74,6 +91,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 | `hotkey` | 全局热键，写法如 `Ctrl+Alt+R`、`Win+Shift+Space`、`Ctrl+Alt+F9` | `Ctrl+Alt+R` |
 | `autostart` | 开机自启 | `true` |
 | `snooze` | 「延后 N 分」按钮的分钟数 | `10` |
+| `log` | 开启结构化日志（写入程序目录 `QuickReminder.log`） | `false` |
+| `webhook` | 到点 POST 通知地址；留空关闭 | 空 |
+| `webhook_format` | `json` / `text` / `wecom` / `bark` / `telegram` | `json` |
+| `webhook_hide` | 隐藏正文，仅发送“有一条提醒待查看” | `false` |
 
 修改热键或路径后需在托盘菜单退出并重新启动。
 
@@ -83,6 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 .\QuickReminder.exe --add "明天 9:00 交报告"   # 追加一条（托盘程序会通过文件变更自动感知）
 .\QuickReminder.exe --list                     # 列出全部记录
 .\QuickReminder.exe --selftest                 # 解析与存储自检
+.\QuickReminder.exe --version                  # 显示版本号
 ```
 
 ## 源码结构
@@ -97,4 +119,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 | `QuickAddForm.cs` | 快速记录弹窗与实时预览 |
 | `ListForm.cs` | 全部记录列表（完成/延后/删除/添加） |
 | `Ui.cs` | 颜色、圆角、按钮等界面辅助 |
-| `build.ps1` | 生成图标并用 .NET Framework 4.x `csc` 编译为单文件 exe（无额外依赖） |
+| `ReminderPopup.cs` | 到点置顶提醒弹窗 |
+| `Log.cs` | 可选结构化日志 |
+| `WebhookNotifier.cs` | Webhook 通知出口（格式构建、隐藏正文、重试） |
+| `UpgradeBackup.cs` | 升级前自动备份提醒文件 |
+| `tests/UnitTests.cs` | 表驱动单元测试（解析、存储往返、Webhook、日志） |
+| `VERSION` / `CHANGELOG.md` | 版本号与变更日志 |
+| `build.ps1` | 生成图标并用 .NET Framework 4.x `csc` 编译为单文件 exe（无额外依赖）；`-Test` 运行单元测试 |
+| `.github/workflows/ci.yml` | GitHub Actions 干净环境构建与测试 |

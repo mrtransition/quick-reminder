@@ -24,7 +24,7 @@ namespace QuickReminder
         [STAThread]
         static void Main(string[] args)
         {
-            if (args.Length > 0 && (args[0] == "--selftest" || args[0] == "--add" || args[0] == "--list" || args[0] == "--help" || args[0] == "-h"))
+            if (args.Length > 0 && (args[0] == "--selftest" || args[0] == "--add" || args[0] == "--list" || args[0] == "--help" || args[0] == "-h" || args[0] == "--version" || args[0] == "-v"))
             {
                 try { AttachConsole(-1); } catch { }
                 try { Console.OutputEncoding = Encoding.UTF8; } catch { }
@@ -94,12 +94,18 @@ namespace QuickReminder
 
         static int RunCli(string[] args)
         {
+            if (args[0] == "--version" || args[0] == "-v")
+            {
+                Console.WriteLine("QuickReminder " + BuildInfo.Version);
+                return 0;
+            }
             Config cfg = Config.Load();
+            Log.Init(cfg.LogEnabled, Path.Combine(Config.ExeDir, "QuickReminder.log"));
             string dataPath = cfg.DataPath;
 
             if (args[0] == "--help" || args[0] == "-h")
             {
-                Console.WriteLine("QuickReminder - 随时记录，随时提醒");
+                Console.WriteLine("QuickReminder " + BuildInfo.Version + " - 随时记录，随时提醒");
                 Console.WriteLine("用法：");
                 Console.WriteLine("  QuickReminder.exe                  启动托盘程序（已在运行时唤出快速记录）");
                 Console.WriteLine("  QuickReminder.exe --add \"明天 9:00 交报告\"");

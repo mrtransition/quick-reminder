@@ -1,4 +1,4 @@
-param([switch]$Install)
+param([switch]$Install, [switch]$Test)
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -6,6 +6,22 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if (-not (Test-Path -LiteralPath $csc)) { throw '找不到 .NET Framework 4.x 的 csc.exe' }
+
+$versionFile = Join-Path $here 'VERSION'
+if (-not (Test-Path -LiteralPath $versionFile)) { throw '缺少 VERSION 文件' }
+$version = ([System.IO.File]::ReadAllText($versionFile)).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION 格式无效：$version" }
+
+$objDir = Join-Path $here 'obj'
+if (-not (Test-Path -LiteralPath $objDir)) { New-Item -ItemType Directory -Path $objDir | Out-Null }
+$buildVersion = Join-Path $objDir 'BuildVersion.cs'
+$vi = @"
+using System.Reflection;
+[assembly: AssemblyVersion("$version.0")]
+[assembly: AssemblyFileVersion("$version.0")]
+namespace QuickReminder { public static class BuildInfo { public const string Version = "$version"; } }
+"@
+[System.IO.File]::WriteAllText($buildVersion, $vi, (New-Object System.Text.UTF8Encoding($false)))
 
 $ico = Join-Path $here 'app.ico'
 if (-not (Test-Path -LiteralPath $ico)) {
@@ -51,13 +67,31 @@ if (-not (Test-Path -LiteralPath $ico)) {
 }
 
 $out = Join-Path $here 'QuickReminder.exe'
-$files = @('Program.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs') |
+$files = @('Program.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs', 'Log.cs', 'WebhookNotifier.cs', 'UpgradeBackup.cs') |
     ForEach-Object { Join-Path $here $_ }
+$files += $buildVersion
 
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" "/win32icon:$ico" `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $files
 if ($LASTEXITCODE -ne 0) { throw "编译失败 ($LASTEXITCODE)" }
-Write-Host "已生成 $out"
+Write-Host "已生成 $out (v$version)"
+
+if ($Test) {
+    $testOut = Join-Path $objDir 'QuickReminder.Tests.exe'
+    $testFiles = @('tests\UnitTests.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Log.cs', 'WebhookNotifier.cs') |
+        ForEach-Object { Join-Path $here $_ }
+    $testFiles += $buildVersion
+    & $csc /nologo /target:exe /optimize+ /codepage:65001 "/out:$testOut" `
+        /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $testFiles
+    if ($LASTEXITCODE -ne 0) { throw "测试编译失败 ($LASTEXITCODE)" }
+    & $testOut
+    if ($LASTEXITCODE -ne 0) { throw "单元测试失败 ($LASTEXITCODE)" }
+}
+
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLowerInvariant()
+$sumFile = Join-Path $here 'SHA256SUMS.txt'
+[System.IO.File]::WriteAllText($sumFile, "$hash  QuickReminder.exe`n", (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "SHA256 $hash"
 
 if ($Install) {
     $shell = New-Object -ComObject WScript.Shell

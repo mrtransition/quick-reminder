@@ -14,6 +14,10 @@ namespace QuickReminder
         public string Hotkey = "Ctrl+Alt+R";
         public bool AutoStart = true;
         public int SnoozeMinutes = 10;
+        public bool LogEnabled = false;
+        public string WebhookUrl = "";
+        public string WebhookFormat = "json";
+        public bool WebhookHideBody = false;
 
         public static string ExeDir
         {
@@ -63,12 +67,26 @@ namespace QuickReminder
                             int n;
                             if (int.TryParse(v, out n) && n > 0 && n <= 1440) c.SnoozeMinutes = n;
                         }
+                        else if (k == "log") c.LogEnabled = IsTrue(v);
+                        else if (k == "webhook") c.WebhookUrl = v;
+                        else if (k == "webhook_hide" || k == "webhook_hide_body") c.WebhookHideBody = IsTrue(v);
+                        else if (k == "webhook_format")
+                        {
+                            string f = v.ToLowerInvariant();
+                            if (f == "json" || f == "text" || f == "wecom" || f == "bark" || f == "telegram") c.WebhookFormat = f;
+                        }
                     }
                 }
                 catch { }
             }
             if (!exists) c.Save();
             return c;
+        }
+
+        static bool IsTrue(string v)
+        {
+            v = (v ?? "").Trim().ToLowerInvariant();
+            return v == "true" || v == "1" || v == "yes" || v == "on";
         }
 
         public void Save()
@@ -83,6 +101,13 @@ namespace QuickReminder
                 sb.AppendLine("hotkey=" + Hotkey);
                 sb.AppendLine("autostart=" + (AutoStart ? "true" : "false"));
                 sb.AppendLine("snooze=" + SnoozeMinutes);
+                sb.AppendLine("# log 开启结构化日志，默认关闭；日志写入程序目录 QuickReminder.log");
+                sb.AppendLine("log=" + (LogEnabled ? "true" : "false"));
+                sb.AppendLine("# webhook 到点 POST 通知地址，留空关闭；格式 json/text/wecom/bark/telegram");
+                sb.AppendLine("webhook=" + WebhookUrl);
+                sb.AppendLine("webhook_format=" + WebhookFormat);
+                sb.AppendLine("# webhook_hide=true 时仅发送“有一条提醒待查看”");
+                sb.AppendLine("webhook_hide=" + (WebhookHideBody ? "true" : "false"));
                 string tmp = ConfigPath + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(ConfigPath)) File.Replace(tmp, ConfigPath, null);
