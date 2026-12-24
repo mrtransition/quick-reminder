@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace QuickReminder
@@ -11,8 +12,10 @@ namespace QuickReminder
 
     public static class TimeParser
     {
+        const string CN = "零〇一二两三四五六七八九十";
+
         static readonly Regex RelRx = new Regex(
-            @"^(?:(?<half>半)\s*个?\s*小时|(?<n>\d+)\s*(?<unit>分钟|分|小时|钟头|天))\s*(?:之|以)?后",
+            @"^(?:(?<half>半)\s*个?\s*小时|(?<n>\d+|[" + CN + @"]+)\s*个?\s*(?<unit>分钟|分|小时|钟头|天))\s*(?:之|以)?后",
             RegexOptions.Compiled);
 
         static readonly Regex YearDateRx = new Regex(
@@ -32,8 +35,58 @@ namespace QuickReminder
             RegexOptions.Compiled);
 
         static readonly Regex TimeRx = new Regex(
-            @"^(?<period>凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)?\s*(?:(?<h1>\d{1,2})\s*[:：]\s*(?<m1>\d{1,2})|(?<h2>\d{1,2})\s*[点时]钟?(?:\s*(?<half>半)|\s*(?<m2>\d{1,2})\s*分?)?\s*整?)",
+            @"^(?<period>凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)?\s*(?:(?<h1>\d{1,2}|[" + CN + @"]{1,4})\s*[:：]\s*(?<m1>\d{1,2}|[" + CN + @"]{1,4})|(?<h2>\d{1,2}|[" + CN + @"]{1,4})\s*[点时]钟?(?:\s*(?<half>半)|\s*(?<quarter>一刻|三刻)|\s*(?<m2>\d{1,2}|[" + CN + @"]{1,4})\s*分?)?\s*整?)",
             RegexOptions.Compiled);
+
+        public static string Normalize(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            StringBuilder sb = new StringBuilder(s.Length);
+            foreach (char ch in s)
+            {
+                if (ch >= '０' && ch <= '９') sb.Append((char)('0' + (ch - '０')));
+                else if (ch == '　') sb.Append(' ');
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        static int ParseNumber(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return -1;
+            int n;
+            if (int.TryParse(s, out n)) return n;
+            int total = 0;
+            int num = -1;
+            foreach (char ch in s)
+            {
+                if (ch == '十')
+                {
+                    if (num < 0) num = 1;
+                    total += num * 10;
+                    num = 0;
+                }
+                else
+                {
+                    int d;
+                    if (ch == '零' || ch == '〇') d = 0;
+                    else if (ch == '一') d = 1;
+                    else if (ch == '二' || ch == '两') d = 2;
+                    else if (ch == '三') d = 3;
+                    else if (ch == '四') d = 4;
+                    else if (ch == '五') d = 5;
+                    else if (ch == '六') d = 6;
+                    else if (ch == '七') d = 7;
+                    else if (ch == '八') d = 8;
+                    else if (ch == '九') d = 9;
+                    else return -1;
+                    if (num < 0) num = 0;
+                    num = num * 10 + d;
+                }
+            }
+            if (num > 0) total += num;
+            return total;
+        }
 
         class TimeMatch
         {
@@ -82,20 +135,25 @@ namespace QuickReminder
             if (string.IsNullOrEmpty(s)) return null;
             Match m = TimeRx.Match(s);
             if (!m.Success) return null;
-            int h, mi = 0;
+            int h, mi;
             if (m.Groups["h1"].Success)
             {
-                if (!int.TryParse(m.Groups["h1"].Value, out h)) return null;
-                if (!int.TryParse(m.Groups["m1"].Value, out mi)) return null;
+                h = ParseNumber(m.Groups["h1"].Value);
+                mi = ParseNumber(m.Groups["m1"].Value);
+                if (h < 0 || mi < 0) return null;
             }
             else
             {
-                if (!int.TryParse(m.Groups["h2"].Value, out h)) return null;
+                h = ParseNumber(m.Groups["h2"].Value);
+                if (h < 0) return null;
                 if (m.Groups["half"].Success) mi = 30;
+                else if (m.Groups["quarter"].Success) mi = m.Groups["quarter"].Value == "三刻" ? 45 : 15;
                 else if (m.Groups["m2"].Success)
                 {
-                    if (!int.TryParse(m.Groups["m2"].Value, out mi)) return null;
+                    mi = ParseNumber(m.Groups["m2"].Value);
+                    if (mi < 0) return null;
                 }
+                else mi = 0;
             }
             if (h > 23 || mi > 59) return null;
             TimeMatch tm = new TimeMatch();
@@ -138,8 +196,8 @@ namespace QuickReminder
                 }
                 else
                 {
-                    int n;
-                    if (!int.TryParse(m.Groups["n"].Value, out n) || n < 0 || n > 100000) return false;
+                    int n = ParseNumber(m.Groups["n"].Value);
+                    if (n < 0 || n > 100000) return false;
                     string u = m.Groups["unit"].Value;
                     if (u == "分钟" || u == "分") d = now.AddMinutes(n);
                     else if (u == "小时" || u == "钟头") d = now.AddHours(n);
@@ -323,7 +381,7 @@ namespace QuickReminder
         {
             ParsedInput r = new ParsedInput();
             if (input == null) return r;
-            string s = input.Trim();
+            string s = Normalize(input.Trim());
             if (s.Length == 0) return r;
 
             DateTime? due;
