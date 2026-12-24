@@ -5,12 +5,12 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-if (-not (Test-Path -LiteralPath $csc)) { throw '找不到 .NET Framework 4.x 的 csc.exe' }
+if (-not (Test-Path -LiteralPath $csc)) { throw 'csc.exe from .NET Framework 4.x not found' }
 
 $versionFile = Join-Path $here 'VERSION'
-if (-not (Test-Path -LiteralPath $versionFile)) { throw '缺少 VERSION 文件' }
+if (-not (Test-Path -LiteralPath $versionFile)) { throw 'VERSION file not found' }
 $version = ([System.IO.File]::ReadAllText($versionFile)).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION 格式无效：$version" }
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION: $version" }
 
 $objDir = Join-Path $here 'obj'
 if (-not (Test-Path -LiteralPath $objDir)) { New-Item -ItemType Directory -Path $objDir | Out-Null }
@@ -73,8 +73,8 @@ $files += $buildVersion
 
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" "/win32icon:$ico" `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $files
-if ($LASTEXITCODE -ne 0) { throw "编译失败 ($LASTEXITCODE)" }
-Write-Host "已生成 $out (v$version)"
+if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
+Write-Host "Built $out (v$version)"
 
 if ($Test) {
     $testOut = Join-Path $objDir 'QuickReminder.Tests.exe'
@@ -83,9 +83,9 @@ if ($Test) {
     $testFiles += $buildVersion
     & $csc /nologo /target:exe /optimize+ /codepage:65001 "/out:$testOut" `
         /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $testFiles
-    if ($LASTEXITCODE -ne 0) { throw "测试编译失败 ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "Test build failed ($LASTEXITCODE)" }
     & $testOut
-    if ($LASTEXITCODE -ne 0) { throw "单元测试失败 ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "Unit tests failed ($LASTEXITCODE)" }
 }
 
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLowerInvariant()
@@ -100,8 +100,8 @@ if ($Install) {
     $sc.TargetPath = $out
     $sc.WorkingDirectory = $here
     $sc.IconLocation = "$out,0"
-    $sc.Description = '快速记录与提醒'
+    $sc.Description = 'QuickReminder - quick capture and reminders'
     $sc.Save()
-    Write-Host "已创建开始菜单快捷方式 $lnk"
+    Write-Host "Start menu shortcut created: $lnk"
     Start-Process -FilePath $out
 }
