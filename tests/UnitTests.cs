@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using QuickReminder.Core;
 
 namespace QuickReminder.Tests
 {
@@ -464,6 +465,43 @@ namespace QuickReminder.Tests
             }
         }
 
+        class FakeLocalNotifier : ILocalNotifier
+        {
+            public int Count;
+            public string LastTitle = "";
+            public string LastText = "";
+            public bool Throw;
+
+            public void NotifyLocal(string title, string text)
+            {
+                Count++;
+                LastTitle = title;
+                LastText = text;
+                if (Throw) throw new InvalidOperationException("local boom");
+            }
+        }
+
+        static void NotificationSinkTests()
+        {
+            Config cfg = new Config();
+            FakeLocalNotifier local = new FakeLocalNotifier();
+            NotificationSink sink = new NotificationSink(cfg, local);
+            sink.Notify("提醒：交报告", "明天 9:00");
+            Check(local.Count == 1 && local.LastTitle == "提醒：交报告" && local.LastText == "明天 9:00", "sink local forwarded", local.LastTitle + "/" + local.LastText);
+
+            local.Throw = true;
+            bool threw = false;
+            try { sink.Notify("t", "c"); }
+            catch { threw = true; }
+            Check(!threw && local.Count == 2, "sink local failure isolated", local.Count.ToString());
+
+            NotificationSink noLocal = new NotificationSink(cfg, null);
+            bool ok = true;
+            try { noLocal.Notify("t", "c"); }
+            catch { ok = false; }
+            Check(ok, "sink null local safe", "");
+        }
+
         static int Main(string[] args)
         {
             ParsingTests();
@@ -474,6 +512,7 @@ namespace QuickReminder.Tests
             PrioritySortTests();
             RepeatTests();
             ViewTests();
+            NotificationSinkTests();
             Console.WriteLine("单元测试完成：通过 " + pass + "，失败 " + fail);
             return fail == 0 ? 0 : 1;
         }

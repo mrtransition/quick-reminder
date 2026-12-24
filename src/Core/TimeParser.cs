@@ -2,7 +2,7 @@ using System;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace QuickReminder
+namespace QuickReminder.Core
 {
     public enum ParseConfidence
     {

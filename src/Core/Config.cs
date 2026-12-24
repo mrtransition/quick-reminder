@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace QuickReminder
+namespace QuickReminder.Core
 {
     public class Config
     {
@@ -21,7 +20,13 @@ namespace QuickReminder
 
         public static string ExeDir
         {
-            get { return Path.GetDirectoryName(Application.ExecutablePath); }
+            get
+            {
+                string loc = "";
+                try { loc = typeof(Config).Assembly.Location; } catch { }
+                if (string.IsNullOrEmpty(loc)) loc = AppDomain.CurrentDomain.BaseDirectory;
+                return Path.GetDirectoryName(loc);
+            }
         }
 
         public static string ConfigPath
@@ -129,7 +134,7 @@ namespace QuickReminder
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
                 {
                     if (k == null) return;
-                    if (on) k.SetValue(ValueName, "\"" + Application.ExecutablePath + "\"");
+                    if (on) k.SetValue(ValueName, "\"" + typeof(AutoStart).Assembly.Location + "\"");
                     else k.DeleteValue(ValueName, false);
                 }
             }

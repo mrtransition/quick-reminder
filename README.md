@@ -8,7 +8,7 @@
 # 重新编译（生成 QuickReminder.exe 与 SHA256SUMS.txt）
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 编译 + 运行表驱动单元测试
+# 编译 + 运行核心层表驱动单元测试（不引用 WinForms）
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 
 # 编译 + 创建开始菜单快捷方式 + 启动
@@ -126,21 +126,25 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 
 ## 源码结构
 
+架构说明见 `docs/ARCHITECTURE.md`，.NET 8 迁移评估见 `docs/DOTNET_MIGRATION_EVALUATION.md`。
+
 | 文件 | 作用 |
 | --- | --- |
-| `Program.cs` | 入口、单实例、热键解析、命令行与自检用例 |
-| `TimeParser.cs` | 中文时间解析 |
-| `TaskStore.cs` | Markdown 记录文件读写（临时文件 + 原子替换） |
-| `Config.cs` | `config.ini` 与开机自启 |
-| `TrayHost.cs` | 隐藏消息窗体、托盘图标、热键、定时检查、通知 |
-| `QuickAddForm.cs` | 快速记录弹窗与实时预览 |
-| `ListForm.cs` | 全部记录列表（完成/延后/删除/添加） |
-| `Ui.cs` | 颜色、圆角、按钮等界面辅助 |
-| `ReminderPopup.cs` | 到点置顶提醒弹窗 |
-| `Log.cs` | 可选结构化日志 |
-| `WebhookNotifier.cs` | Webhook 通知出口（格式构建、隐藏正文、重试） |
-| `UpgradeBackup.cs` | 升级前自动备份提醒文件 |
-| `tests/UnitTests.cs` | 表驱动单元测试（解析、存储往返、Webhook、日志） |
+| `src/Core/TimeParser.cs` | 中文时间解析与置信度 |
+| `src/Core/TaskStore.cs` | Markdown 读写（原子替换）、重复规则、标签/优先级、预置视图筛选 |
+| `src/Core/Config.cs` | `config.ini` 与开机自启 |
+| `src/Core/Log.cs` | 可选结构化日志 |
+| `src/Core/WebhookNotifier.cs` | Webhook 格式构建、隐藏正文、重试与退避 |
+| `src/Core/NotificationSink.cs` | 本地通知 + Webhook 出口聚合 |
+| `src/Core/UpgradeBackup.cs` | 升级前自动备份提醒文件 |
+| `src/UI/TrayHost.cs` | 隐藏消息窗体、托盘图标、热键、定时检查 |
+| `src/UI/QuickAddForm.cs` | 快速记录弹窗与置信度预览 |
+| `src/UI/ListForm.cs` | 记录列表（视图/完成/延后/删除/添加） |
+| `src/UI/Ui.cs` | 颜色、圆角、按钮等界面辅助 |
+| `src/UI/ReminderPopup.cs` | 到点置顶提醒弹窗 |
+| `src/Program.cs` | 入口、单实例、命令行与自检用例 |
+| `tests/UnitTests.cs` | 表驱动单元测试（仅链接核心层：解析、存储、Webhook、日志、通知出口） |
 | `VERSION` / `CHANGELOG.md` | 版本号与变更日志 |
+| `docs/ROLLBACK.md` | 回滚说明 |
 | `build.ps1` | 生成图标并用 .NET Framework 4.x `csc` 编译为单文件 exe（无额外依赖）；`-Test` 运行单元测试 |
 | `.github/workflows/ci.yml` | GitHub Actions 干净环境构建与测试 |

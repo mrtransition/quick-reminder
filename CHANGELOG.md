@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.0.0
+
+### Changed
+- 架构解耦：源码拆分为 `src/Core`（`QuickReminder.Core`）与 `src/UI`（`QuickReminder.UI`），核心层不引用 WinForms/System.Drawing，可独立编译测试。
+- 新增 `NotificationSink` 统一本地通知与 Webhook 出口，失败相互隔离。
+- `Config.ExeDir` 改用程序集位置，移除核心层对 WinForms `Application` 的依赖。
+- 单元测试仅链接核心层程序集，验证核心可脱离 UI 复用。
+- README 与源码结构更新为 `src/Core`、`src/UI` 布局。
+
+### Docs
+- 新增 `docs/ARCHITECTURE.md` 架构说明与 `docs/DOTNET_MIGRATION_EVALUATION.md` .NET 8 迁移评估报告（结论：当前保持 .NET Framework 4.x 单文件发布，迁移作为独立提案）。
+
 ## v1.2.0
 
 ### Added

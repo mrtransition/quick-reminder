@@ -19,7 +19,7 @@ $vi = @"
 using System.Reflection;
 [assembly: AssemblyVersion("$version.0")]
 [assembly: AssemblyFileVersion("$version.0")]
-namespace QuickReminder { public static class BuildInfo { public const string Version = "$version"; } }
+namespace QuickReminder.Core { public static class BuildInfo { public const string Version = "$version"; } }
 "@
 [System.IO.File]::WriteAllText($buildVersion, $vi, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -67,9 +67,11 @@ if (-not (Test-Path -LiteralPath $ico)) {
 }
 
 $out = Join-Path $here 'QuickReminder.exe'
-$files = @('Program.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs', 'Log.cs', 'WebhookNotifier.cs', 'UpgradeBackup.cs') |
-    ForEach-Object { Join-Path $here $_ }
-$files += $buildVersion
+$coreFiles = @('TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Log.cs', 'WebhookNotifier.cs', 'NotificationSink.cs', 'UpgradeBackup.cs') |
+    ForEach-Object { Join-Path (Join-Path $here 'src\Core') $_ }
+$uiFiles = @('Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs') |
+    ForEach-Object { Join-Path (Join-Path $here 'src\UI') $_ }
+$files = @((Join-Path $here 'src\Program.cs')) + $coreFiles + $uiFiles + $buildVersion
 
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$out" "/win32icon:$ico" `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $files
@@ -78,11 +80,9 @@ Write-Host "Built $out (v$version)"
 
 if ($Test) {
     $testOut = Join-Path $objDir 'QuickReminder.Tests.exe'
-    $testFiles = @('tests\UnitTests.cs', 'TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Log.cs', 'WebhookNotifier.cs') |
-        ForEach-Object { Join-Path $here $_ }
-    $testFiles += $buildVersion
+    $testFiles = @((Join-Path $here 'tests\UnitTests.cs')) + $coreFiles + $buildVersion
     & $csc /nologo /target:exe /optimize+ /codepage:65001 "/out:$testOut" `
-        /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll $testFiles
+        /r:System.dll /r:System.Core.dll $testFiles
     if ($LASTEXITCODE -ne 0) { throw "Test build failed ($LASTEXITCODE)" }
     & $testOut
     if ($LASTEXITCODE -ne 0) { throw "Unit tests failed ($LASTEXITCODE)" }

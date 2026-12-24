@@ -2,8 +2,9 @@ using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using QuickReminder.Core;
 
-namespace QuickReminder
+namespace QuickReminder.UI
 {
     public class QuickAddForm : Form
     {

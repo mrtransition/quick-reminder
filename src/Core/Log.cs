@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace QuickReminder
+namespace QuickReminder.Core
 {
     public static class Log
     {

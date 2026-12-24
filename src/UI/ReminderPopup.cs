@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using QuickReminder.Core;
 
-namespace QuickReminder
+namespace QuickReminder.UI
 {
     public class ReminderPopup : Form
     {

@@ -7,10 +7,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using QuickReminder.Core;
 
-namespace QuickReminder
+namespace QuickReminder.UI
 {
-    public class TrayHost : Form
+    public class TrayHost : Form, ILocalNotifier
     {
         const int HOTKEY_ID = 0x51A1;
         const int WM_HOTKEY = 0x0312;
@@ -23,6 +24,7 @@ namespace QuickReminder
         QuickAddForm quick;
         ListForm list;
         ReminderPopup popup;
+        NotificationSink sink;
         ToolStripMenuItem autoItem;
         EventWaitHandle showEvent;
         bool hotOk;
@@ -42,6 +44,7 @@ namespace QuickReminder
             UpgradeBackup.CheckAndBackup(cfg.DataPath, BuildInfo.Version);
             store = new TaskStore(cfg.DataPath);
             store.Load();
+            sink = new NotificationSink(cfg, this);
             AutoStart.Set(cfg.AutoStart);
 
             ShowInTaskbar = false;
@@ -224,6 +227,12 @@ namespace QuickReminder
             catch { }
         }
 
+        public void NotifyLocal(string title, string text)
+        {
+            Balloon(title, text);
+            ShowPopup(title, text);
+        }
+
         void ShowPopup(string title, string text)
         {
             try
@@ -311,9 +320,7 @@ namespace QuickReminder
                     text = sb.ToString();
                 }
                 Log.Info("reminder_due", "count=" + due.Count);
-                Balloon(title, text);
-                ShowPopup(title, text);
-                WebhookNotifier.NotifyAsync(cfg, title, text);
+                sink.Notify(title, text);
             }
             catch (Exception ex)
             {

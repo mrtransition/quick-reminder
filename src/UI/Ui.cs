@@ -3,8 +3,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using QuickReminder.Core;
 
-namespace QuickReminder
+namespace QuickReminder.UI
 {
     static class Ui
     {

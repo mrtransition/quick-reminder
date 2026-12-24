@@ -5,8 +5,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using QuickReminder.Core;
 
-namespace QuickReminder
+namespace QuickReminder.UI
 {
     static class Program
     {
