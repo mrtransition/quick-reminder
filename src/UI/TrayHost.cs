@@ -39,9 +39,16 @@ namespace QuickReminder.UI
         public TrayHost()
         {
             cfg = Config.Load();
+            Ui.ApplyTheme(cfg.Theme);
             Log.Init(cfg.LogEnabled, Path.Combine(Config.ExeDir, "QuickReminder.log"));
             Log.Info("startup", "version=" + BuildInfo.Version + " hotkey=" + cfg.Hotkey + " webhook=" + (WebhookNotifier.IsEnabled(cfg) ? "on" : "off"));
             UpgradeBackup.CheckAndBackup(cfg.DataPath, BuildInfo.Version);
+            try
+            {
+                string bdir = Path.Combine(Path.GetDirectoryName(cfg.DataPath), "backups");
+                BackupManager.BackupFile(cfg.DataPath, bdir, BackupManager.DefaultKeep);
+            }
+            catch { }
             store = new TaskStore(cfg.DataPath);
             store.Load();
             sink = new NotificationSink(cfg, this);
@@ -207,6 +214,15 @@ namespace QuickReminder.UI
         {
             store.Save();
             RefreshListIfOpen();
+        }
+
+        public void ReloadAfterThemeChange()
+        {
+            Ui.ApplyTheme(cfg.Theme);
+            if (quick != null) { try { quick.Dispose(); } catch { } quick = null; }
+            if (popup != null) { try { popup.Dispose(); } catch { } popup = null; }
+            if (list != null) { try { list.Dispose(); } catch { } list = null; }
+            ShowList();
         }
 
         void RefreshListIfOpen()

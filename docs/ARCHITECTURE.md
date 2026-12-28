@@ -1,4 +1,4 @@
-# QuickReminder 架构说明（v2.0）
+# QuickReminder 架构说明（v2.1）
 
 ## 分层与命名空间
 
@@ -7,18 +7,21 @@
 | 目录 / 命名空间 | 文件 | 职责 |
 | --- | --- | --- |
 | `src/Core` · `QuickReminder.Core` | `TimeParser.cs` | 中文时间解析、置信度分级 |
-| | `TaskStore.cs` | Markdown 读写、重复规则、标签/优先级、预置视图筛选 |
-| | `Config.cs` | `config.ini` 读写、开机自启注册 |
+| | `TaskStore.cs` | Markdown 读写（含子任务缩进、清单/图标/备注字段）、重复规则、标签/优先级、查询/搜索/排序、清单维护、撤销快照 |
+| | `Config.cs` | `config.ini` 读写、主题、开机自启注册 |
 | | `Log.cs` | 可选结构化日志 |
 | | `WebhookNotifier.cs` | Webhook 格式构建、隐私隐藏、重试与退避 |
 | | `NotificationSink.cs` | 通知出口聚合：本地通知 `ILocalNotifier` + Webhook |
 | | `UpgradeBackup.cs` | 升级前自动备份与版本标记 |
+| | `BackupManager.cs` | 启动轮转备份（`backups/` 保留最近 10 份） |
 | | `BuildInfo`（构建生成） | 版本号常量 |
-| `src/UI` · `QuickReminder.UI` | `TrayHost.cs` | 托盘图标、热键、定时检查；实现 `ILocalNotifier` |
+| `src/UI` · `QuickReminder.UI` | `TrayHost.cs` | 托盘图标、热键、定时检查、启动备份、主题重载；实现 `ILocalNotifier` |
 | | `QuickAddForm.cs` | 快速记录框与置信度预览 |
-| | `ListForm.cs` | 列表、完成/延后/删除、预置视图 |
+| | `ListForm.cs` | 列表、视图/搜索/筛选/排序、清单与子任务拖拽、编辑、撤销、添加（含更多选项） |
+| | `TaskEditDialog.cs` | 任务编辑窗口 |
+| | `ManageForm.cs` | 管理窗口（日期范围、完成状态、清单维护、清除已完成、主题） |
 | | `ReminderPopup.cs` | 到点置顶弹窗 |
-| | `Ui.cs` | 颜色、圆角、按钮等界面辅助 |
+| | `Ui.cs` | 主题色、圆角、按钮等界面辅助 |
 | `src/Program.cs` | `QuickReminder.UI` | 入口、单实例、命令行与自检 |
 
 ## 依赖规则

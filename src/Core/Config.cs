@@ -17,6 +17,7 @@ namespace QuickReminder.Core
         public string WebhookUrl = "";
         public string WebhookFormat = "json";
         public bool WebhookHideBody = false;
+        public string Theme = "light";
 
         public static string ExeDir
         {
@@ -80,6 +81,11 @@ namespace QuickReminder.Core
                             string f = v.ToLowerInvariant();
                             if (f == "json" || f == "text" || f == "wecom" || f == "bark" || f == "telegram") c.WebhookFormat = f;
                         }
+                        else if (k == "theme")
+                        {
+                            string th = v.ToLowerInvariant();
+                            if (th == "light" || th == "dark") c.Theme = th;
+                        }
                     }
                 }
                 catch { }
@@ -113,6 +119,8 @@ namespace QuickReminder.Core
                 sb.AppendLine("webhook_format=" + WebhookFormat);
                 sb.AppendLine("# webhook_hide=true 时仅发送“有一条提醒待查看”");
                 sb.AppendLine("webhook_hide=" + (WebhookHideBody ? "true" : "false"));
+                sb.AppendLine("# theme 界面主题：light / dark");
+                sb.AppendLine("theme=" + Theme);
                 string tmp = ConfigPath + ".tmp";
                 File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(ConfigPath)) File.Replace(tmp, ConfigPath, null);

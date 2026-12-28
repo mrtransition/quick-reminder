@@ -465,6 +465,188 @@ namespace QuickReminder.Tests
             }
         }
 
+        static void MergedFieldTests()
+        {
+            string original =
+                "# 快速记录\n\n" +
+                "- [ ] 2026-12-24 09:00 | 交报告 | #工作 !high +工作清单 ~star $\"带 空格 \\p 和竖线 的备注\"\n" +
+                "  - [ ] 2026-12-24 10:00 | 写摘要 | #工作 +工作清单\n" +
+                "  - [ ] 核对数据 | +工作清单\n" +
+                "- [ ] 买牛奶 | #生活 +购物 ~cart\n" +
+                "- [ ] 随手记 | #生活\n" +
+                "- [x] 已完成 | +购物\n";
+            TaskStore s = TempStore(original, "merged");
+            try
+            {
+                CheckEq("merged count", s.Items.Count.ToString(), "6");
+                TaskItem report = null, summary = null, check = null, milk = null, noteItem = null;
+                foreach (TaskItem it in s.Items)
+                {
+                    if (it.Content == "交报告") report = it;
+                    else if (it.Content == "写摘要") summary = it;
+                    else if (it.Content == "核对数据") check = it;
+                    else if (it.Content == "买牛奶") milk = it;
+                    else if (it.Content == "随手记") noteItem = it;
+                }
+                Check(report != null && report.ListName == "工作清单" && report.Icon == "star" && report.Note == "带 空格 | 和竖线 的备注", "merged fields parse", report == null ? "null" : report.DisplayText);
+                Check(report != null && report.Tags.Contains("工作") && report.Priority == "high", "merged tag priority", "");
+                Check(summary != null && report != null && object.ReferenceEquals(summary.Parent, report), "subtask parent first", "");
+                Check(check != null && report != null && object.ReferenceEquals(check.Parent, report), "subtask parent second", "");
+                Check(milk != null && milk.ListName == "购物" && milk.Icon == "cart", "milk fields", milk == null ? "null" : milk.DisplayText);
+                Check(noteItem != null && noteItem.ListName == "" && noteItem.Tags.Contains("生活"), "inbox fields", "");
+
+                s.Save();
+                string text = File.ReadAllText(s.FilePath, Encoding.UTF8);
+                Check(text.Contains("  - [ ] 2026-12-24 10:00 | 写摘要 | #工作 +工作清单"), "subtask indent save", text);
+                Check(text.Contains("+工作清单 ~star $\"带 空格 \\p 和竖线 的备注\""), "note token save", text);
+                TaskStore s2 = new TaskStore(s.FilePath);
+                s2.Load();
+                TaskItem report2 = null, summary2 = null;
+                foreach (TaskItem it in s2.Items)
+                {
+                    if (it.Content == "交报告") report2 = it;
+                    if (it.Content == "写摘要") summary2 = it;
+                }
+                Check(report2 != null && report2.Note == "带 空格 | 和竖线 的备注" && report2.Icon == "star" && report2.ListName == "工作清单", "merged reload", "");
+                Check(summary2 != null && report2 != null && object.ReferenceEquals(summary2.Parent, report2), "subtask reload", "");
+
+                List<string> lists = s2.GetLists();
+                Check(lists.Count == 2 && lists.Contains("工作清单") && lists.Contains("购物"), "lists derived", string.Join(",", lists.ToArray()));
+
+                TaskQuery q = new TaskQuery();
+                q.Search = "摘要";
+                CheckEq("query search", s2.Query(q, DateTime.Now).Count.ToString(), "1");
+                q = new TaskQuery();
+                q.List = "工作清单";
+                CheckEq("query list", s2.Query(q, DateTime.Now).Count.ToString(), "3");
+                q = new TaskQuery();
+                q.List = "";
+                CheckEq("query inbox", s2.Query(q, DateTime.Now).Count.ToString(), "1");
+                q = new TaskQuery();
+                q.Tag = "生活";
+                CheckEq("query tag", s2.Query(q, DateTime.Now).Count.ToString(), "2");
+                q = new TaskQuery();
+                q.Completed = false;
+                CheckEq("query uncompleted", s2.Query(q, DateTime.Now).Count.ToString(), "5");
+                q = new TaskQuery();
+                q.Completed = true;
+                CheckEq("query completed", s2.Query(q, DateTime.Now).Count.ToString(), "1");
+                q = new TaskQuery();
+                q.From = new DateTime(2026, 12, 24);
+                q.To = new DateTime(2026, 12, 24);
+                CheckEq("query date range", s2.Query(q, DateTime.Now).Count.ToString(), "2");
+                q = new TaskQuery();
+                q.Sort = "title";
+                CheckEq("query sort title count", s2.Query(q, DateTime.Now).Count.ToString(), "6");
+                q = new TaskQuery();
+                q.Sort = "due";
+                List<TaskItem> sorted = s2.Query(q, DateTime.Now);
+                Check(sorted.Count == 6 && sorted[0].Content == "交报告" && sorted[1].Content == "写摘要", "query sort due", sorted[0].Content);
+
+                Check(!s2.SetParent(report2, summary2), "cycle rejected", "");
+                Check(!s2.SetParent(summary2, summary2), "self parent rejected", "");
+                Check(s2.SetParent(summary2, null), "detach parent ok", "");
+                Check(s2.SetParent(summary2, report2), "reattach parent ok", "");
+
+                int renamed = s2.RenameList("工作清单", "项目A");
+                Check(renamed == 3 && s2.Items.Exists(delegate(TaskItem it) { return it.ListName == "项目A"; }), "rename list", renamed.ToString());
+                int deleted = s2.DeleteList("项目A");
+                Check(deleted == 3 && !s2.Items.Exists(delegate(TaskItem it) { return it.ListName == "项目A"; }), "delete list", deleted.ToString());
+            }
+            catch (Exception ex)
+            {
+                Check(false, "merged exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
+        static void UndoTests()
+        {
+            string original =
+                "# 快速记录\n\n" +
+                "- [x] 父任务已完成\n" +
+                "  - [ ] 子任务未完成\n" +
+                "- [ ] 普通任务\n";
+            TaskStore s = TempStore(original, "undo");
+            try
+            {
+                TaskItem parent = null, child = null, normal = null;
+                foreach (TaskItem it in s.Items)
+                {
+                    if (it.Content == "父任务已完成") parent = it;
+                    else if (it.Content == "子任务未完成") child = it;
+                    else if (it.Content == "普通任务") normal = it;
+                }
+                Check(parent != null && child != null && object.ReferenceEquals(child.Parent, parent), "undo setup", "");
+                UndoEntry del = s.Delete(parent);
+                CheckEq("delete subtree count", s.Items.Count.ToString(), "1");
+                Check(s.Items[0].Content == "普通任务", "delete leaves sibling", "");
+                s.Restore(del);
+                CheckEq("undo restore count", s.Items.Count.ToString(), "3");
+                TaskItem rp = null, rc = null;
+                foreach (TaskItem it in s.Items)
+                {
+                    if (it.Content == "父任务已完成") rp = it;
+                    if (it.Content == "子任务未完成") rc = it;
+                }
+                Check(rp != null && rc != null && object.ReferenceEquals(rc.Parent, rp) && rp.Status == 2, "undo restores hierarchy and status", "");
+
+                UndoEntry clear = s.DeleteCompleted();
+                bool hasParent = false, hasChild = false;
+                TaskItem newChild = null;
+                foreach (TaskItem it in s.Items)
+                {
+                    if (it.Content == "父任务已完成") hasParent = true;
+                    if (it.Content == "子任务未完成") { hasChild = true; newChild = it; }
+                }
+                Check(!hasParent && hasChild && newChild.Parent == null, "clear completed promotes child", "");
+                s.Restore(clear);
+                CheckEq("undo clear completed", s.Items.Count.ToString(), "3");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "undo exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(s.FilePath), true); } catch { }
+            }
+        }
+
+        static void BackupTests()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "qr_backup_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(dir);
+                string data = Path.Combine(dir, "reminders.md");
+                string backups = Path.Combine(dir, "backups");
+                File.WriteAllText(data, "- [ ] 备份测试\n", new UTF8Encoding(false));
+                for (int i = 0; i < 12; i++)
+                {
+                    File.WriteAllText(data, "- [ ] 备份测试 " + i + "\n", new UTF8Encoding(false));
+                    BackupManager.BackupFile(data, backups, 10);
+                    System.Threading.Thread.Sleep(5);
+                }
+                List<string> files = BackupManager.ListBackups(data, backups);
+                Check(files.Count == 10, "backup keep 10", files.Count.ToString());
+                string latest = File.ReadAllText(files[0], Encoding.UTF8);
+                Check(latest.Contains("备份测试 11"), "backup latest content", latest);
+                Check(BackupManager.BackupFile(Path.Combine(dir, "missing.md"), backups, 10).Count == 0, "backup missing file safe", "");
+            }
+            catch (Exception ex)
+            {
+                Check(false, "backup exception", ex.Message);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
         class FakeLocalNotifier : ILocalNotifier
         {
             public int Count;
@@ -512,6 +694,9 @@ namespace QuickReminder.Tests
             PrioritySortTests();
             RepeatTests();
             ViewTests();
+            MergedFieldTests();
+            UndoTests();
+            BackupTests();
             NotificationSinkTests();
             Console.WriteLine("单元测试完成：通过 " + pass + "，失败 " + fail);
             return fail == 0 ? 0 : 1;

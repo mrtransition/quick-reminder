@@ -32,7 +32,7 @@ namespace QuickReminder.UI
 
             Panel inner = new Panel();
             inner.Dock = DockStyle.Fill;
-            inner.BackColor = Color.White;
+            inner.BackColor = Ui.Bg;
             inner.Margin = new Padding(0);
             Controls.Add(inner);
 
@@ -40,7 +40,7 @@ namespace QuickReminder.UI
             txt.BorderStyle = BorderStyle.None;
             txt.Font = new Font(Ui.FontName, 14F);
             txt.ForeColor = Ui.TextMain;
-            txt.BackColor = Color.White;
+            txt.BackColor = Ui.Bg;
             txt.Location = new Point(18, 14);
             txt.Width = 520;
             inner.Controls.Add(txt);
@@ -61,7 +61,7 @@ namespace QuickReminder.UI
             preview.Size = new Size(360, 22);
             preview.Font = new Font(Ui.FontName, 9F);
             preview.ForeColor = Ui.TextSub;
-            preview.BackColor = Color.White;
+            preview.BackColor = Ui.Bg;
             preview.Text = "";
             preview.TextAlign = ContentAlignment.MiddleLeft;
             inner.Controls.Add(preview);
@@ -72,7 +72,7 @@ namespace QuickReminder.UI
             hint.Size = new Size(150, 22);
             hint.Font = new Font(Ui.FontName, 8.5F);
             hint.ForeColor = Ui.TextFaint;
-            hint.BackColor = Color.White;
+            hint.BackColor = Ui.Bg;
             hint.Text = "Enter 保存 · Esc 取消";
             hint.TextAlign = ContentAlignment.MiddleRight;
             inner.Controls.Add(hint);

@@ -20,7 +20,7 @@ namespace QuickReminder.UI
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             Size = new Size(360, 148);
-            BackColor = Color.White;
+            BackColor = Ui.Bg;
             Font = new Font(Ui.FontName, 9.5F);
             DoubleBuffered = true;
 

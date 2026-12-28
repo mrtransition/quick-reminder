@@ -9,13 +9,37 @@ namespace QuickReminder.UI
 {
     static class Ui
     {
-        public static readonly Color Accent = Color.FromArgb(79, 70, 229);
-        public static readonly Color AccentDark = Color.FromArgb(67, 56, 202);
-        public static readonly Color TextMain = Color.FromArgb(15, 23, 42);
-        public static readonly Color TextSub = Color.FromArgb(100, 116, 139);
-        public static readonly Color TextFaint = Color.FromArgb(148, 163, 184);
-        public static readonly Color Line = Color.FromArgb(226, 232, 240);
+        static bool dark;
+        static bool initialized;
+
+        public static bool IsDark { get { return dark; } }
+        public static Color Accent { get { return dark ? Color.FromArgb(129, 140, 248) : Color.FromArgb(79, 70, 229); } }
+        public static Color AccentDark { get { return dark ? Color.FromArgb(99, 102, 241) : Color.FromArgb(67, 56, 202); } }
+        public static Color AccentPressed { get { return dark ? Color.FromArgb(79, 70, 229) : Color.FromArgb(55, 48, 163); } }
+        public static Color TextMain { get { return dark ? Color.FromArgb(226, 232, 240) : Color.FromArgb(15, 23, 42); } }
+        public static Color TextSub { get { return dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(100, 116, 139); } }
+        public static Color TextFaint { get { return dark ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 163, 184); } }
+        public static Color Line { get { return dark ? Color.FromArgb(51, 65, 85) : Color.FromArgb(226, 232, 240); } }
+        public static Color Border { get { return dark ? Color.FromArgb(71, 85, 105) : Color.FromArgb(203, 213, 225); } }
+        public static Color Bg { get { return dark ? Color.FromArgb(15, 23, 42) : Color.White; } }
+        public static Color Panel { get { return dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(248, 250, 252); } }
+        public static Color InputBg { get { return dark ? Color.FromArgb(30, 41, 59) : Color.White; } }
+        public static Color HoverBg { get { return dark ? Color.FromArgb(51, 65, 85) : Color.FromArgb(241, 245, 249); } }
+        public static Color PressedBg { get { return dark ? Color.FromArgb(71, 85, 105) : Color.FromArgb(226, 232, 240); } }
+        public static Color SelectedBg { get { return dark ? Color.FromArgb(49, 46, 129) : Color.FromArgb(238, 242, 255); } }
         public const string FontName = "Microsoft YaHei UI";
+
+        public static void ApplyTheme(string theme)
+        {
+            dark = string.Equals((theme ?? "").Trim(), "dark", StringComparison.OrdinalIgnoreCase);
+            initialized = true;
+        }
+
+        public static void EnsureInit(Config cfg)
+        {
+            if (initialized) return;
+            ApplyTheme(cfg == null ? "light" : cfg.Theme);
+        }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
@@ -44,13 +68,13 @@ namespace QuickReminder.UI
             Button b = new Button();
             b.Text = text;
             b.FlatStyle = FlatStyle.Flat;
-            b.BackColor = Color.White;
-            b.ForeColor = Ui.TextMain;
+            b.BackColor = Bg;
+            b.ForeColor = TextMain;
             b.Font = new Font(FontName, 9.5F);
-            b.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            b.FlatAppearance.BorderColor = Border;
             b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(226, 232, 240);
+            b.FlatAppearance.MouseOverBackColor = HoverBg;
+            b.FlatAppearance.MouseDownBackColor = PressedBg;
             b.UseVisualStyleBackColor = false;
             b.Cursor = Cursors.Hand;
             b.TabStop = false;
@@ -62,16 +86,22 @@ namespace QuickReminder.UI
             Button b = new Button();
             b.Text = text;
             b.FlatStyle = FlatStyle.Flat;
-            b.BackColor = Ui.Accent;
+            b.BackColor = Accent;
             b.ForeColor = Color.White;
             b.Font = new Font(FontName, 9.5F);
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = Ui.AccentDark;
-            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(55, 48, 163);
+            b.FlatAppearance.MouseOverBackColor = AccentDark;
+            b.FlatAppearance.MouseDownBackColor = AccentPressed;
             b.UseVisualStyleBackColor = false;
             b.Cursor = Cursors.Hand;
             b.TabStop = false;
             return b;
+        }
+
+        public static void StyleInput(Control c)
+        {
+            c.BackColor = InputBg;
+            c.ForeColor = TextMain;
         }
     }
 }

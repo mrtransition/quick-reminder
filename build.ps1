@@ -67,9 +67,9 @@ if (-not (Test-Path -LiteralPath $ico)) {
 }
 
 $out = Join-Path $here 'QuickReminder.exe'
-$coreFiles = @('TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Log.cs', 'WebhookNotifier.cs', 'NotificationSink.cs', 'UpgradeBackup.cs') |
+$coreFiles = @('TimeParser.cs', 'TaskStore.cs', 'Config.cs', 'Log.cs', 'WebhookNotifier.cs', 'NotificationSink.cs', 'UpgradeBackup.cs', 'BackupManager.cs') |
     ForEach-Object { Join-Path (Join-Path $here 'src\Core') $_ }
-$uiFiles = @('Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs') |
+$uiFiles = @('Ui.cs', 'TrayHost.cs', 'QuickAddForm.cs', 'ListForm.cs', 'ReminderPopup.cs', 'TaskEditDialog.cs', 'ManageForm.cs') |
     ForEach-Object { Join-Path (Join-Path $here 'src\UI') $_ }
 $files = @((Join-Path $here 'src\Program.cs')) + $coreFiles + $uiFiles + $buildVersion
 
