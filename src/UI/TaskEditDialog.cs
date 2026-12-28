@@ -11,7 +11,7 @@ namespace QuickReminder.UI
     {
         readonly TaskItem item;
         TextBox txtContent, txtDue, txtTags, txtNote;
-        ComboBox cbList, cbPriority, cbRepeat, cbIcon;
+        UiComboBox cbList, cbPriority, cbRepeat, cbIcon;
         CheckBox chkDone;
 
         static readonly string[] PriorityLabels = new string[] { "普通", "高", "低" };
@@ -23,7 +23,7 @@ namespace QuickReminder.UI
         {
             this.item = item;
             Text = "编辑任务";
-            ClientSize = new Size(480, 414);
+            ClientSize = new Size(520, 552);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -31,101 +31,123 @@ namespace QuickReminder.UI
             ShowInTaskbar = false;
             BackColor = Ui.Bg;
             ForeColor = Ui.TextMain;
-            Font = new Font(Ui.FontName, 9.5F);
+            Font = Ui.Font(9.5F);
+            AutoScaleMode = AutoScaleMode.None;
+            try { Icon = Program.AppIcon; } catch { }
 
-            int y = 16;
-            AddLabel("内容", 18, y + 3);
-            txtContent = MakeText(90, y, 370, 28);
+            Panel accent = new Panel();
+            accent.BackColor = Ui.Accent;
+            accent.Location = new Point(24, 24);
+            accent.Size = new Size(4, 22);
+            Controls.Add(accent);
+
+            Label heading = new Label();
+            heading.AutoSize = true;
+            heading.Text = "任务详情";
+            heading.Location = new Point(36, 20);
+            heading.ForeColor = Ui.TextMain;
+            heading.BackColor = Ui.Bg;
+            heading.Font = Ui.Font(13F, FontStyle.Bold);
+            Controls.Add(heading);
+
+            Label sub = new Label();
+            sub.AutoSize = true;
+            sub.Text = "调整计划、分类与备注，留空的提醒时间表示随记";
+            sub.Location = new Point(24, 50);
+            sub.ForeColor = Ui.TextFaint;
+            sub.BackColor = Ui.Bg;
+            sub.Font = Ui.Font(8.5F);
+            Controls.Add(sub);
+
+            AddLabel("内容", 24, 82);
+            txtContent = MakeText(24, 102, 472, 30);
             txtContent.Text = item.Content;
+            txtContent.Font = Ui.Font(10.5F);
             Controls.Add(txtContent);
-            y += 44;
 
-            AddLabel("提醒时间", 18, y + 3);
-            txtDue = MakeText(90, y, 220, 28);
+            AddLabel("提醒时间", 24, 146);
+            txtDue = MakeText(24, 166, 240, 30);
             txtDue.Text = item.Due.HasValue ? item.Due.Value.ToString("yyyy-MM-dd HH:mm") : "";
             Controls.Add(txtDue);
             Label dueHint = new Label();
             dueHint.AutoSize = false;
-            dueHint.Location = new Point(318, y + 3);
-            dueHint.Size = new Size(144, 22);
+            dueHint.Location = new Point(280, 166);
+            dueHint.Size = new Size(216, 30);
             dueHint.ForeColor = Ui.TextFaint;
             dueHint.BackColor = Ui.Bg;
-            dueHint.Font = new Font(Ui.FontName, 8.5F);
-            dueHint.Text = "留空表示随记";
+            dueHint.Font = Ui.Font(8.5F);
+            dueHint.Text = "例：2026-12-24 09:00 或“明天 9:00”";
             dueHint.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(dueHint);
-            y += 42;
 
-            AddLabel("清单", 18, y + 3);
-            cbList = MakeCombo(90, y, 160, ComboBoxStyle.DropDown);
+            AddLabel("清单", 24, 210);
+            cbList = MakeCombo(24, 230, 228, ComboBoxStyle.DropDown);
             cbList.Items.Add("收件箱");
             foreach (string l in store.GetLists()) if (!cbList.Items.Contains(l)) cbList.Items.Add(l);
             cbList.Text = item.ListName.Length > 0 ? item.ListName : "收件箱";
             Controls.Add(cbList);
 
-            AddLabel("优先级", 266, y + 3);
-            cbPriority = MakeCombo(332, y, 128, ComboBoxStyle.DropDownList);
+            AddLabel("优先级", 272, 210);
+            cbPriority = MakeCombo(272, 230, 224, ComboBoxStyle.DropDownList);
             cbPriority.Items.AddRange(PriorityLabels);
             cbPriority.SelectedIndex = item.Priority == "high" ? 1 : (item.Priority == "low" ? 2 : 0);
             Controls.Add(cbPriority);
-            y += 42;
 
-            AddLabel("重复", 18, y + 3);
-            cbRepeat = MakeCombo(90, y, 160, ComboBoxStyle.DropDown);
+            AddLabel("重复", 24, 272);
+            cbRepeat = MakeCombo(24, 292, 228, ComboBoxStyle.DropDown);
             cbRepeat.Items.AddRange(new object[] { "不重复", "@daily 每天", "@weekly 每周", "@monthly 每月" });
             cbRepeat.Text = RepeatDisplay(item.RepeatToken);
             Controls.Add(cbRepeat);
 
-            AddLabel("图标", 266, y + 3);
-            cbIcon = MakeCombo(332, y, 128, ComboBoxStyle.DropDownList);
+            AddLabel("图标", 272, 272);
+            cbIcon = MakeCombo(272, 292, 224, ComboBoxStyle.DropDownList);
             cbIcon.Items.AddRange(IconLabels);
             int ii = Array.IndexOf(IconValues, item.Icon);
             cbIcon.SelectedIndex = ii >= 0 ? ii : 0;
             Controls.Add(cbIcon);
-            y += 42;
 
-            AddLabel("标签", 18, y + 3);
-            txtTags = MakeText(90, y, 370, 28);
+            AddLabel("标签", 24, 334);
+            txtTags = MakeText(24, 354, 472, 30);
             txtTags.Text = string.Join(" ", item.Tags.ToArray());
             Controls.Add(txtTags);
-            y += 42;
 
-            AddLabel("备注", 18, y + 3);
+            AddLabel("备注", 24, 396);
             txtNote = new TextBox();
             txtNote.Multiline = true;
             txtNote.ScrollBars = ScrollBars.Vertical;
             txtNote.BorderStyle = BorderStyle.FixedSingle;
-            txtNote.Location = new Point(90, y);
-            txtNote.Size = new Size(370, 78);
-            txtNote.Font = new Font(Ui.FontName, 9.5F);
+            txtNote.Location = new Point(24, 416);
+            txtNote.Size = new Size(472, 74);
+            txtNote.Font = Ui.Font(9.5F);
             Ui.StyleInput(txtNote);
             txtNote.Text = item.Note;
             Controls.Add(txtNote);
-            y += 92;
 
             chkDone = new CheckBox();
             chkDone.Text = "已完成";
             chkDone.AutoSize = true;
-            chkDone.Location = new Point(90, y);
+            chkDone.Location = new Point(24, 512);
             chkDone.BackColor = Ui.Bg;
             chkDone.ForeColor = Ui.TextMain;
+            chkDone.Font = Ui.Font(9.5F);
             chkDone.Checked = item.Status == 2;
             Controls.Add(chkDone);
 
             Button btnOk = Ui.PrimaryButton("保存");
-            btnOk.Size = new Size(84, 30);
-            btnOk.Location = new Point(ClientSize.Width - 18 - 84, ClientSize.Height - 46);
+            btnOk.Size = new Size(92, 36);
+            btnOk.Location = new Point(ClientSize.Width - 24 - 92, 504);
             btnOk.Click += BtnOk_Click;
             Controls.Add(btnOk);
 
             Button btnCancel = Ui.FlatButton("取消");
-            btnCancel.Size = new Size(84, 30);
-            btnCancel.Location = new Point(btnOk.Left - 8 - 84, ClientSize.Height - 46);
+            btnCancel.Size = new Size(92, 36);
+            btnCancel.Location = new Point(btnOk.Left - 10 - 92, 504);
             btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(btnCancel);
 
             AcceptButton = btnOk;
             CancelButton = btnCancel;
+            Shown += delegate { txtContent.Focus(); txtContent.SelectAll(); };
         }
 
         void AddLabel(string text, int x, int y)
@@ -136,7 +158,7 @@ namespace QuickReminder.UI
             l.Location = new Point(x, y);
             l.ForeColor = Ui.TextSub;
             l.BackColor = Ui.Bg;
-            l.Font = new Font(Ui.FontName, 9F);
+            l.Font = Ui.Font(8.5F, FontStyle.Bold);
             Controls.Add(l);
         }
 
@@ -146,21 +168,17 @@ namespace QuickReminder.UI
             t.BorderStyle = BorderStyle.FixedSingle;
             t.Location = new Point(x, y);
             t.Size = new Size(w, h);
-            t.Font = new Font(Ui.FontName, 9.5F);
+            t.Font = Ui.Font(9.5F);
             Ui.StyleInput(t);
             return t;
         }
 
-        ComboBox MakeCombo(int x, int y, int w, ComboBoxStyle style)
+        UiComboBox MakeCombo(int x, int y, int w, ComboBoxStyle style)
         {
-            ComboBox c = new ComboBox();
+            UiComboBox c = new UiComboBox();
             c.DropDownStyle = style;
-            c.FlatStyle = FlatStyle.Flat;
             c.Location = new Point(x, y);
             c.Width = w;
-            c.Font = new Font(Ui.FontName, 9.5F);
-            c.BackColor = Ui.InputBg;
-            c.ForeColor = Ui.TextMain;
             return c;
         }
 

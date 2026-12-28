@@ -11,16 +11,16 @@ namespace QuickReminder.UI
     {
         TrayHost host;
         TaskStore store;
-        ListBox lst;
-        Panel topPanel, bottom, advPanel;
+        BufferedListBox lst;
+        Panel topPanel, bottom, advPanel, searchFrame, addFrame;
         TextBox addTxt, searchTxt, advTags, advNote;
-        ComboBox listFilter, tagFilter, sortCombo;
-        ComboBox advList, advPriority, advRepeat, advIcon;
+        Label lblTitle, lblSummary, lblStatus, lblList, lblPriority, lblRepeat, lblIcon, lblTags, lblNote, filterHint;
+        UiComboBox listFilter, tagFilter, sortCombo;
+        UiComboBox advList, advPriority, advRepeat, advIcon;
         Button addBtn, btnToggle, btnSnooze1, btnSnooze2, btnEdit, btnDel, btnUndo;
         Button btnIndent, btnOutdent, btnMore, btnOpen, btnClose, btnManage;
         Button btnViewAll, btnViewToday, btnViewSoon, btnViewOverdue;
-        Label lblStatus, lblList, lblPriority, lblRepeat, lblIcon, lblTags, lblNote;
-        Font badgeFont, timeFont, strikeFont;
+        Font badgeFont, timeFont, titleFont, strikeFont, metaFont, summaryFont, titleBigFont;
         Timer statusTimer;
         TaskView view = TaskView.All;
         List<TaskItem> visible = new List<TaskItem>();
@@ -34,6 +34,7 @@ namespace QuickReminder.UI
         Point dragStart;
         int dropIndex = -1;
         bool dragAsChild;
+        int hoverIndex = -1;
 
         static readonly string[] PriorityLabels = new string[] { "普通", "高", "低" };
         static readonly string[] PriorityValues = new string[] { "normal", "high", "low" };
@@ -41,34 +42,47 @@ namespace QuickReminder.UI
         static readonly string[] IconValues = new string[] { "", "star", "flag", "calendar", "clock", "list", "heart", "book", "cart", "home", "work", "mail", "phone", "bulb", "pill", "note" };
         const string DefaultHint = "双击完成 · F2 编辑 · 拖到行首设为子任务，拖到空白处设为主任务";
 
+        class BufferedListBox : ListBox
+        {
+            public BufferedListBox()
+            {
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            }
+        }
+
         public ListForm(TrayHost host, TaskStore store)
         {
             this.host = host;
             this.store = store;
             Ui.EnsureInit(host.Config);
             Text = "快速记录 · 待办与提醒";
-            ClientSize = new Size(860, 600);
-            MinimumSize = new Size(760, 500);
+            ClientSize = new Size(920, 660);
+            MinimumSize = new Size(880, 560);
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = true;
             BackColor = Ui.Bg;
             ForeColor = Ui.TextMain;
-            Font = new Font(Ui.FontName, 10F);
+            Font = Ui.Font(10F);
             KeyPreview = true;
             try { Icon = Program.AppIcon; } catch { }
 
-            badgeFont = new Font(Ui.FontName, 8F);
-            timeFont = new Font(Ui.FontName, 9.5F);
-            strikeFont = new Font(Ui.FontName, 10.5F, FontStyle.Strikeout);
+            badgeFont = Ui.Font(8F);
+            timeFont = Ui.Font(9F);
+            titleFont = Ui.Font(10.5F);
+            strikeFont = Ui.Font(10.5F, FontStyle.Strikeout);
+            metaFont = Ui.Font(8.5F);
+            summaryFont = Ui.Font(9F);
+            titleBigFont = Ui.Font(15F, FontStyle.Bold);
 
-            lst = new ListBox();
+            lst = new BufferedListBox();
             lst.Dock = DockStyle.Fill;
             lst.DrawMode = DrawMode.OwnerDrawFixed;
-            lst.ItemHeight = 42;
+            lst.ItemHeight = 60;
             lst.BorderStyle = BorderStyle.None;
             lst.IntegralHeight = false;
             lst.SelectionMode = SelectionMode.One;
-            lst.Font = new Font(Ui.FontName, 10.5F);
+            lst.Font = titleFont;
             lst.BackColor = Ui.Bg;
             lst.ForeColor = Ui.TextMain;
             lst.HorizontalScrollbar = false;
@@ -78,99 +92,124 @@ namespace QuickReminder.UI
             lst.KeyDown += Lst_KeyDown;
             lst.MouseDown += Lst_MouseDown;
             lst.MouseMove += Lst_MouseMove;
+            lst.MouseLeave += delegate
+            {
+                if (hoverIndex != -1) { int old = hoverIndex; hoverIndex = -1; InvalidateRow(old); }
+            };
+            lst.MouseWheel += delegate { BeginInvoke(new Action(UpdateHoverFromPointer)); };
+            lst.MouseClick += Lst_MouseClick;
             lst.DragEnter += delegate(object s, DragEventArgs e) { e.Effect = DragDropEffects.Move; };
             lst.DragOver += Lst_DragOver;
-            lst.DragLeave += delegate(object s, EventArgs e) { dropIndex = -1; dragSrc = null; lst.Invalidate(); };
-            lst.DragDrop += Lst_DragDrop;
-            lst.Paint += delegate(object s, PaintEventArgs e)
+            lst.DragLeave += delegate(object s, EventArgs e)
             {
-                if (visible.Count == 0)
-                {
-                    string empty = view == TaskView.All && string.IsNullOrEmpty(searchTxt.Text) ? "暂无记录 · 在下方输入框记录第一条" : "当前筛选下暂无记录";
-                    Rectangle r = new Rectangle(0, 28, lst.ClientSize.Width, 30);
-                    TextRenderer.DrawText(e.Graphics, empty, lst.Font, r, Ui.TextFaint,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                }
+                int old = dropIndex;
+                dropIndex = -1;
+                dragSrc = null;
+                InvalidateRow(old);
             };
+            lst.DragDrop += Lst_DragDrop;
+            lst.Paint += Lst_PaintEmpty;
 
             topPanel = new Panel();
             topPanel.Dock = DockStyle.Top;
-            topPanel.Height = 86;
-            topPanel.BackColor = Ui.Panel;
+            topPanel.Height = 142;
+            topPanel.BackColor = Ui.Surface;
             topPanel.Paint += delegate(object s, PaintEventArgs e)
             {
-                using (Pen p = new Pen(Ui.Line))
+                using (Pen p = new Pen(Ui.Border))
                     e.Graphics.DrawLine(p, 0, topPanel.Height - 1, topPanel.Width, topPanel.Height - 1);
             };
 
-            btnViewAll = MakeViewButton("全部", 12, delegate { SetView(TaskView.All); });
-            btnViewToday = MakeViewButton("今天", 82, delegate { SetView(TaskView.Today); });
-            btnViewSoon = MakeViewButton("即将到期", 152, delegate { SetView(TaskView.Upcoming); });
-            btnViewOverdue = MakeViewButton("已逾期", 242, delegate { SetView(TaskView.Overdue); });
+            lblTitle = new Label();
+            lblTitle.AutoSize = false;
+            lblTitle.Text = "任务";
+            lblTitle.Font = titleBigFont;
+            lblTitle.ForeColor = Ui.TextMain;
+            lblTitle.BackColor = Ui.Surface;
+            lblTitle.Location = new Point(20, 14);
+            lblTitle.Size = new Size(64, 32);
+            lblTitle.TextAlign = ContentAlignment.MiddleLeft;
+            topPanel.Controls.Add(lblTitle);
+
+            lblSummary = new Label();
+            lblSummary.AutoSize = false;
+            lblSummary.Font = summaryFont;
+            lblSummary.ForeColor = Ui.TextFaint;
+            lblSummary.BackColor = Ui.Surface;
+            lblSummary.Location = new Point(92, 18);
+            lblSummary.Size = new Size(320, 24);
+            lblSummary.TextAlign = ContentAlignment.MiddleLeft;
+            topPanel.Controls.Add(lblSummary);
+
+            btnManage = Ui.FlatButton("管理");
+            btnManage.Size = new Size(72, 32);
+            btnManage.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnManage.Click += delegate { OpenManage(); };
+            topPanel.Controls.Add(btnManage);
+
+            btnViewAll = MakeViewButton("全部", 20, 64, delegate { SetView(TaskView.All); });
+            btnViewToday = MakeViewButton("今天", 90, 64, delegate { SetView(TaskView.Today); });
+            btnViewSoon = MakeViewButton("即将到期", 160, 88, delegate { SetView(TaskView.Upcoming); });
+            btnViewOverdue = MakeViewButton("已逾期", 254, 76, delegate { SetView(TaskView.Overdue); });
             topPanel.Controls.Add(btnViewAll);
             topPanel.Controls.Add(btnViewToday);
             topPanel.Controls.Add(btnViewSoon);
             topPanel.Controls.Add(btnViewOverdue);
 
-            btnManage = Ui.FlatButton("管理");
-            btnManage.Size = new Size(64, 26);
-            btnManage.Font = new Font(Ui.FontName, 9F);
-            btnManage.Click += delegate { OpenManage(); };
-            topPanel.Controls.Add(btnManage);
-
             searchTxt = new TextBox();
-            searchTxt.BorderStyle = BorderStyle.FixedSingle;
-            searchTxt.Font = new Font(Ui.FontName, 9.5F);
+            searchTxt.BorderStyle = BorderStyle.None;
+            searchTxt.Font = Ui.Font(9.5F);
             Ui.StyleInput(searchTxt);
-            searchTxt.Location = new Point(12, 48);
-            searchTxt.Width = 170;
+            searchFrame = WrapInput(searchTxt, 170, 34);
+            searchFrame.Location = new Point(20, 96);
             searchTxt.TextChanged += delegate { RefreshList(); };
-            topPanel.Controls.Add(searchTxt);
+            topPanel.Controls.Add(searchFrame);
 
-            listFilter = MakeCombo(190, 72);
+            listFilter = MakeCombo(206, 118);
             listFilter.SelectedIndexChanged += delegate { if (!rebuildingFilters) RefreshList(); };
             topPanel.Controls.Add(listFilter);
 
-            tagFilter = MakeCombo(270, 96);
+            tagFilter = MakeCombo(340, 112);
             tagFilter.SelectedIndexChanged += delegate { if (!rebuildingFilters) RefreshList(); };
             topPanel.Controls.Add(tagFilter);
 
-            sortCombo = MakeCombo(374, 96);
+            sortCombo = MakeCombo(468, 122);
             sortCombo.Items.AddRange(new object[] { "默认排序", "按提醒时间", "按优先级", "按标题" });
             sortCombo.SelectedIndex = 0;
             sortCombo.SelectedIndexChanged += delegate { if (!rebuildingFilters) RefreshList(); };
             topPanel.Controls.Add(sortCombo);
 
-            Label filterHint = new Label();
+            filterHint = new Label();
             filterHint.AutoSize = false;
-            filterHint.Location = new Point(484, 49);
-            filterHint.Size = new Size(360, 22);
-            filterHint.TextAlign = ContentAlignment.MiddleRight;
+            filterHint.Font = Ui.Font(8.5F);
             filterHint.ForeColor = Ui.TextFaint;
-            filterHint.BackColor = Ui.Panel;
-            filterHint.Font = new Font(Ui.FontName, 8.5F);
-            filterHint.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            filterHint.BackColor = Ui.Surface;
+            filterHint.TextAlign = ContentAlignment.MiddleRight;
             filterHint.Text = "搜索标题 / 标签 / 备注 / 清单";
+            filterHint.Size = new Size(220, 24);
+            filterHint.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             topPanel.Controls.Add(filterHint);
             topPanel.Resize += delegate
             {
-                btnManage.Left = topPanel.ClientSize.Width - 14 - btnManage.Width;
-                btnManage.Top = 8;
-                filterHint.Left = btnManage.Left - 12 - filterHint.Width;
+                btnManage.Left = topPanel.ClientSize.Width - 20 - btnManage.Width;
+                btnManage.Top = 16;
+                filterHint.Left = btnManage.Left - 16 - filterHint.Width;
+                filterHint.Top = 100;
             };
+            topPanel.Resize += delegate { LayoutSearchRow(); };
 
             bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.BackColor = Ui.Panel;
+            bottom.BackColor = Ui.Surface;
             bottom.Paint += delegate(object s, PaintEventArgs e)
             {
-                using (Pen p = new Pen(Ui.Line))
+                using (Pen p = new Pen(Ui.Border))
                     e.Graphics.DrawLine(p, 0, 0, bottom.Width, 0);
             };
 
             addTxt = new TextBox();
-            addTxt.BorderStyle = BorderStyle.FixedSingle;
-            addTxt.Font = new Font(Ui.FontName, 10.5F);
+            addTxt.BorderStyle = BorderStyle.None;
+            addTxt.Font = Ui.Font(10.5F);
             Ui.StyleInput(addTxt);
             addTxt.KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -180,13 +219,15 @@ namespace QuickReminder.UI
                     AddFromInput();
                 }
             };
+            addFrame = WrapInput(addTxt, 300, 38);
+            bottom.Controls.Add(addFrame);
 
             addBtn = Ui.PrimaryButton("添加");
-            addBtn.Size = new Size(76, 30);
+            addBtn.Size = new Size(80, 38);
             addBtn.Click += delegate { AddFromInput(); };
 
             btnMore = Ui.FlatButton("更多选项");
-            btnMore.Size = new Size(88, 30);
+            btnMore.Size = new Size(92, 38);
             btnMore.Click += delegate
             {
                 showAdvanced = !showAdvanced;
@@ -196,28 +237,28 @@ namespace QuickReminder.UI
             };
 
             advPanel = new Panel();
-            advPanel.BackColor = Ui.Panel;
+            advPanel.BackColor = Ui.Surface;
             advPanel.Visible = false;
 
-            advList = MakeCombo(0, 92);
+            advList = MakeCombo(0, 96);
             advList.DropDownStyle = ComboBoxStyle.DropDown;
             advList.Items.Add("收件箱");
             advList.Text = "收件箱";
             advPanel.Controls.Add(advList);
 
-            advPriority = MakeCombo(0, 66);
+            advPriority = MakeCombo(0, 68);
             advPriority.DropDownStyle = ComboBoxStyle.DropDownList;
             advPriority.Items.AddRange(PriorityLabels);
             advPriority.SelectedIndex = 0;
             advPanel.Controls.Add(advPriority);
 
-            advRepeat = MakeCombo(0, 118);
+            advRepeat = MakeCombo(0, 122);
             advRepeat.DropDownStyle = ComboBoxStyle.DropDown;
             advRepeat.Items.AddRange(new object[] { "不重复", "@daily 每天", "@weekly 每周", "@monthly 每月" });
             advRepeat.Text = "不重复";
             advPanel.Controls.Add(advRepeat);
 
-            advIcon = MakeCombo(0, 86);
+            advIcon = MakeCombo(0, 90);
             advIcon.DropDownStyle = ComboBoxStyle.DropDownList;
             advIcon.Items.AddRange(IconLabels);
             advIcon.SelectedIndex = 0;
@@ -225,17 +266,17 @@ namespace QuickReminder.UI
 
             advTags = new TextBox();
             advTags.BorderStyle = BorderStyle.FixedSingle;
-            advTags.Font = new Font(Ui.FontName, 9.5F);
+            advTags.Font = Ui.Font(9F);
             Ui.StyleInput(advTags);
             advTags.Width = 96;
-            advTags.Height = 26;
+            advTags.Height = 24;
             advPanel.Controls.Add(advTags);
 
             advNote = new TextBox();
             advNote.BorderStyle = BorderStyle.FixedSingle;
-            advNote.Font = new Font(Ui.FontName, 9.5F);
+            advNote.Font = Ui.Font(9F);
             Ui.StyleInput(advNote);
-            advNote.Height = 26;
+            advNote.Height = 24;
             advPanel.Controls.Add(advNote);
 
             lblList = MakeFieldLabel("清单");
@@ -252,57 +293,57 @@ namespace QuickReminder.UI
             advPanel.Controls.Add(lblNote);
 
             btnToggle = Ui.FlatButton("完成 / 恢复");
-            btnToggle.Size = new Size(96, 30);
+            btnToggle.Size = new Size(96, 32);
             btnToggle.Click += delegate { ToggleSelected(); };
 
             btnSnooze1 = Ui.FlatButton("延后 " + host.Config.SnoozeMinutes + " 分");
-            btnSnooze1.Size = new Size(88, 30);
+            btnSnooze1.Size = new Size(84, 32);
             btnSnooze1.Click += delegate { Snooze(TimeSpan.FromMinutes(host.Config.SnoozeMinutes)); };
 
             btnSnooze2 = Ui.FlatButton("延后 1 时");
-            btnSnooze2.Size = new Size(84, 30);
+            btnSnooze2.Size = new Size(80, 32);
             btnSnooze2.Click += delegate { Snooze(TimeSpan.FromHours(1)); };
 
             btnEdit = Ui.FlatButton("编辑");
-            btnEdit.Size = new Size(54, 30);
+            btnEdit.Size = new Size(58, 32);
             btnEdit.Click += delegate { EditSelected(); };
 
             btnIndent = Ui.FlatButton("子任务");
-            btnIndent.Size = new Size(64, 30);
+            btnIndent.Size = new Size(64, 32);
             btnIndent.Click += delegate { IndentSelected(); };
 
             btnOutdent = Ui.FlatButton("取消子任务");
-            btnOutdent.Size = new Size(78, 30);
+            btnOutdent.Size = new Size(82, 32);
             btnOutdent.Click += delegate { OutdentSelected(); };
 
-            btnDel = Ui.FlatButton("删除");
-            btnDel.Size = new Size(54, 30);
+            btnDel = Ui.DangerButton("删除");
+            btnDel.Size = new Size(58, 32);
             btnDel.Click += delegate { DeleteSelected(); };
 
             btnUndo = Ui.FlatButton("撤销");
-            btnUndo.Size = new Size(54, 30);
+            btnUndo.Size = new Size(58, 32);
             btnUndo.Enabled = false;
             btnUndo.Click += delegate { UndoLast(); };
 
             btnOpen = Ui.FlatButton("打开文件");
-            btnOpen.Size = new Size(84, 30);
+            btnOpen.Size = new Size(84, 32);
             btnOpen.Click += delegate { host.OpenDataFile(); };
 
             btnClose = Ui.FlatButton("关闭");
-            btnClose.Size = new Size(64, 30);
+            btnClose.Size = new Size(64, 32);
             btnClose.Click += delegate { Hide(); };
 
             lblStatus = new Label();
             lblStatus.AutoSize = false;
             lblStatus.AutoEllipsis = true;
-            lblStatus.ForeColor = Ui.TextSub;
-            lblStatus.BackColor = Ui.Panel;
-            lblStatus.Font = new Font(Ui.FontName, 8.5F);
+            lblStatus.ForeColor = Ui.TextFaint;
+            lblStatus.BackColor = Ui.Surface;
+            lblStatus.Font = Ui.Font(8.5F);
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             lblStatus.Text = DefaultHint;
             bottom.Controls.Add(lblStatus);
 
-            bottom.Controls.Add(addTxt);
+            bottom.Controls.Add(addFrame);
             bottom.Controls.Add(addBtn);
             bottom.Controls.Add(btnMore);
             bottom.Controls.Add(advPanel);
@@ -321,7 +362,12 @@ namespace QuickReminder.UI
 
             statusTimer = new Timer();
             statusTimer.Interval = 8000;
-            statusTimer.Tick += delegate { statusTimer.Stop(); lblStatus.Text = DefaultHint; lblStatus.ForeColor = Ui.TextSub; };
+            statusTimer.Tick += delegate
+            {
+                statusTimer.Stop();
+                lblStatus.Text = DefaultHint;
+                lblStatus.ForeColor = Ui.TextFaint;
+            };
 
             Controls.Add(lst);
             Controls.Add(bottom);
@@ -331,39 +377,68 @@ namespace QuickReminder.UI
             RebuildFilterControls();
         }
 
+        Panel WrapInput(TextBox tb, int width, int height)
+        {
+            Panel p = new Panel();
+            p.BackColor = Ui.Surface;
+            p.Size = new Size(width, height);
+            p.Padding = new Padding(1);
+            Ui.EnableDoubleBuffer(p);
+            p.Controls.Add(tb);
+            p.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (SolidBrush b = new SolidBrush(Ui.Surface))
+                    e.Graphics.FillRectangle(b, p.ClientRectangle);
+                Color border = tb.Focused ? Ui.Accent : Ui.Border;
+                Ui.DrawCard(e.Graphics, new Rectangle(0, 0, p.Width - 1, p.Height - 1), Ui.InputBg, border, 8);
+            };
+            p.Resize += delegate
+            {
+                int th = tb.PreferredHeight;
+                if (th <= 0) th = 20;
+                tb.SetBounds(10, Math.Max(4, (p.Height - th) / 2), Math.Max(10, p.Width - 20), th);
+            };
+            tb.Enter += delegate { p.Invalidate(); };
+            tb.Leave += delegate { p.Invalidate(); };
+            return p;
+        }
+
         Label MakeFieldLabel(string text)
         {
             Label l = new Label();
             l.AutoSize = true;
             l.Text = text;
             l.ForeColor = Ui.TextSub;
-            l.BackColor = Ui.Panel;
-            l.Font = new Font(Ui.FontName, 8.5F);
+            l.BackColor = Ui.Surface;
+            l.Font = Ui.Font(8.5F);
             return l;
         }
 
-        ComboBox MakeCombo(int x, int width)
+        UiComboBox MakeCombo(int x, int width)
         {
-            ComboBox c = new ComboBox();
+            UiComboBox c = new UiComboBox();
             c.DropDownStyle = ComboBoxStyle.DropDownList;
-            c.FlatStyle = FlatStyle.Flat;
-            c.Font = new Font(Ui.FontName, 9F);
-            c.Location = new Point(x, 47);
+            c.Font = Ui.Font(9.5F);
+            c.Location = new Point(x, 102);
             c.Width = width;
-            c.BackColor = Ui.InputBg;
-            c.ForeColor = Ui.TextMain;
             return c;
         }
 
-        Button MakeViewButton(string text, int x, EventHandler onClick)
+        Button MakeViewButton(string text, int x, int width, EventHandler onClick)
         {
             Button b = Ui.FlatButton(text);
-            b.Location = new Point(x, 8);
-            b.Size = new Size(64, 26);
-            b.Font = new Font(Ui.FontName, 9F);
+            b.Location = new Point(x, 54);
+            b.Size = new Size(width, 30);
+            b.Font = Ui.Font(9.5F);
             b.Click += onClick;
-            if (text == "即将到期") b.Size = new Size(84, 26);
             return b;
+        }
+
+        void LayoutSearchRow()
+        {
+            if (filterHint == null) return;
+            int right = topPanel.ClientSize.Width - 20;
+            filterHint.Left = Math.Max(600, right - filterHint.Width);
         }
 
         void SetView(TaskView v)
@@ -378,77 +453,96 @@ namespace QuickReminder.UI
             Button[] all = new Button[] { btnViewAll, btnViewToday, btnViewSoon, btnViewOverdue };
             TaskView[] views = new TaskView[] { TaskView.All, TaskView.Today, TaskView.Upcoming, TaskView.Overdue };
             for (int i = 0; i < all.Length; i++)
-            {
-                bool active = views[i] == view;
-                all[i].BackColor = active ? Ui.Accent : Ui.Bg;
-                all[i].ForeColor = active ? Color.White : Ui.TextMain;
-                all[i].FlatAppearance.MouseOverBackColor = active ? Ui.AccentDark : Ui.HoverBg;
-                all[i].FlatAppearance.MouseDownBackColor = active ? Ui.AccentPressed : Ui.PressedBg;
-                all[i].Invalidate();
-            }
+                Ui.SetSelected(all[i], views[i] == view);
         }
 
         void LayoutBottom()
         {
             int w = bottom.ClientSize.Width;
-            int addBtnW = 76;
-            int moreW = 88;
-            btnMore.Location = new Point(w - 14 - moreW, 12);
-            addBtn.Location = new Point(btnMore.Left - 8 - addBtnW, 12);
-            addTxt.Width = addBtn.Left - 10 - 14;
-            addTxt.Location = new Point(14, 13);
+            int margin = 20;
+            int moreW = 92;
+            int addW = 80;
+            int formW = Math.Max(240, w - margin * 2);
+            btnMore.Location = new Point(w - margin - moreW, 16);
+            btnMore.Size = new Size(moreW, 38);
+            addBtn.Location = new Point(btnMore.Left - 8 - addW, 16);
+            addBtn.Size = new Size(addW, 38);
+            addFrame.Location = new Point(margin, 16);
+            addFrame.Size = new Size(Math.Max(160, addBtn.Left - 8 - margin), 38);
+            LayoutInputFrame(addFrame, addTxt);
 
-            int advTop = 48;
+            int advTop = 62;
             if (showAdvanced)
             {
-                advPanel.Location = new Point(14, advTop);
-                advPanel.Size = new Size(w - 28, 34);
-                int x = 0;
-                x = PlaceField(lblList, advList, x, 96, "清单");
-                x = PlaceField(lblPriority, advPriority, x, 70, "优先级");
-                x = PlaceField(lblRepeat, advRepeat, x, 122, "重复");
-                x = PlaceField(lblIcon, advIcon, x, 90, "图标");
-                x = PlaceField(lblTags, advTags, x, 100, "标签");
-                lblNote.Location = new Point(x + 8, 9);
-                advNote.Location = new Point(x + 8 + lblNote.Width + 6, 6);
-                advNote.Width = Math.Max(80, advPanel.Width - advNote.Left - 4);
+                advPanel.Location = new Point(margin, advTop);
+                advPanel.Size = new Size(w - margin * 2, 78);
+                int x = 4;
+                x = PlaceField(lblList, advList, x, 14, 140);
+                x = PlaceField(lblPriority, advPriority, x, 14, 100);
+                x = PlaceField(lblRepeat, advRepeat, x, 14, 140);
+                x = PlaceField(lblIcon, advIcon, x, 14, 110);
+                x = 4;
+                x = PlaceField(lblTags, advTags, x, 50, 180);
+                lblNote.Location = new Point(x, 50);
+                int nx = x + lblNote.Width + 6;
+                advNote.Location = new Point(nx, 48);
+                advNote.Width = Math.Max(120, advPanel.Width - nx - 4);
             }
 
-            int y = showAdvanced ? 94 : 56;
-            btnToggle.Location = new Point(14, y);
-            btnSnooze1.Location = new Point(btnToggle.Right + 6, y);
-            btnSnooze2.Location = new Point(btnSnooze1.Right + 6, y);
-            btnEdit.Location = new Point(btnSnooze2.Right + 6, y);
-            btnIndent.Location = new Point(btnEdit.Right + 6, y);
-            btnOutdent.Location = new Point(btnIndent.Right + 6, y);
-            btnDel.Location = new Point(btnOutdent.Right + 6, y);
-            btnUndo.Location = new Point(btnDel.Right + 6, y);
+            int y = showAdvanced ? 150 : 68;
+            int x2 = margin;
+            PlaceAction(btnToggle, ref x2, y, 96);
+            PlaceAction(btnSnooze1, ref x2, y, 84);
+            PlaceAction(btnSnooze2, ref x2, y, 80);
+            PlaceAction(btnEdit, ref x2, y, 58);
+            PlaceAction(btnIndent, ref x2, y, 64);
+            PlaceAction(btnOutdent, ref x2, y, 82);
+            PlaceAction(btnDel, ref x2, y, 58);
+            PlaceAction(btnUndo, ref x2, y, 58);
 
-            btnClose.Location = new Point(w - 14 - btnClose.Width, y);
+            btnClose.Location = new Point(w - margin - btnClose.Width, y);
+            btnClose.Size = new Size(64, 32);
             btnOpen.Location = new Point(btnClose.Left - 6 - btnOpen.Width, y);
+            btnOpen.Size = new Size(84, 32);
 
-            int statusY = y + 36;
-            lblStatus.Location = new Point(14, statusY);
-            lblStatus.Width = w - 28;
-            bottom.Height = statusY + 26;
-            topPanel.Height = 86;
+            int statusY = y + 40;
+            lblStatus.Location = new Point(margin, statusY);
+            lblStatus.Width = w - margin * 2;
+            lblStatus.Height = 20;
+            bottom.Height = statusY + 30;
+            topPanel.Height = 142;
         }
 
-        int PlaceField(Label label, Control field, int x, int width, string caption)
+        void PlaceAction(Button b, ref int x, int y, int width)
         {
-            label.Location = new Point(x, 9);
+            b.Location = new Point(x, y);
+            b.Size = new Size(width, 32);
+            x += width + 6;
+        }
+
+        void LayoutInputFrame(Panel frame, TextBox tb)
+        {
+            int th = tb.PreferredHeight;
+            if (th <= 0) th = 20;
+            tb.SetBounds(10, Math.Max(4, (frame.Height - th) / 2), Math.Max(10, frame.Width - 20), th);
+        }
+
+        int PlaceField(Label label, Control field, int x, int labelY, int width)
+        {
+            label.Location = new Point(x, labelY);
             int lx = x + label.Width + 6;
-            field.Location = new Point(lx, 5);
+            int fieldY = labelY - 4;
+            if (field is TextBox) fieldY = labelY - 2;
+            field.Location = new Point(lx, fieldY);
             field.Width = width;
-            if (field is TextBox) field.Top = 7;
-            return lx + width + 8;
+            return lx + width + 14;
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             Ui.SetCue(addTxt, "快速添加：明天 9:00 交报告  或  买牛奶 #生活 !high +购物");
-            Ui.SetCue(searchTxt, "搜索");
+            Ui.SetCue(searchTxt, "搜索任务");
             Ui.SetCue(advTags, "空格分隔");
             Ui.SetCue(advNote, "备注...");
             LayoutBottom();
@@ -541,9 +635,13 @@ namespace QuickReminder.UI
             {
                 lst.EndUpdate();
             }
+            int done = 0;
+            foreach (TaskItem it in visible) if (it.Status == 2) done++;
+            lblSummary.Text = visible.Count == 0 ? "暂无任务" : (visible.Count + " 项 · " + (visible.Count - done) + " 项未完成");
             Text = "快速记录 · 待办与提醒 (" + visible.Count + ")";
             if (visible.Count == 0)
             {
+                lst.SelectedIndex = -1;
                 lst.Invalidate();
                 return;
             }
@@ -573,16 +671,6 @@ namespace QuickReminder.UI
             if (s == "每周") return "@weekly";
             if (s == "每月") return "@monthly";
             return "";
-        }
-
-        static string RepeatDisplayFromToken(string token)
-        {
-            token = (token ?? "").Trim().ToLowerInvariant();
-            if (token.Length == 0) return "不重复";
-            if (token == "@daily") return "@daily 每天";
-            if (token == "@weekly" || token.StartsWith("@weekly:")) return token;
-            if (token == "@monthly" || token.StartsWith("@monthly:")) return token;
-            return token;
         }
 
         static List<string> ParseTags(string s)
@@ -629,9 +717,8 @@ namespace QuickReminder.UI
                 SetStatus("已添加，提醒时间 " + p.Due.Value.ToString("yyyy-MM-dd HH:mm"), Ui.Accent);
         }
 
-        void ToggleSelected()
+        void ToggleItem(TaskItem it)
         {
-            TaskItem it = SelectedItem();
             if (it == null || it.Raw) return;
             if (it.Status == 2)
             {
@@ -650,11 +737,17 @@ namespace QuickReminder.UI
             SelectItem(it);
         }
 
+        void ToggleSelected()
+        {
+            ToggleItem(SelectedItem());
+        }
+
         void Snooze(TimeSpan span)
         {
             TaskItem it = SelectedItem();
             if (it == null || it.Raw) return;
-            DateTime t = TimeParser.RoundToMinute(DateTime.Now.Add(span));
+            DateTime baseTime = it.Due.HasValue ? it.Due.Value : DateTime.Now;
+            DateTime t = TimeParser.RoundToMinute(baseTime.Add(span));
             it.Due = t;
             it.Status = 0;
             host.SaveStore();
@@ -693,7 +786,7 @@ namespace QuickReminder.UI
             if (parent == null && idx > 0) parent = visible[idx - 1];
             if (parent == null || !store.SetParent(it, parent))
             {
-                SetStatus("没有可用的父任务", Color.FromArgb(180, 83, 9));
+                SetStatus("没有可用的父任务", Ui.Warning);
                 return;
             }
             host.SaveStore();
@@ -720,7 +813,7 @@ namespace QuickReminder.UI
             btnUndo.Enabled = true;
             host.SaveStore();
             RefreshList();
-            SetStatus("已删除“" + it.Content + "” · Ctrl+Z 或点击撤销", Color.FromArgb(180, 83, 9));
+            SetStatus("已删除“" + it.Content + "” · Ctrl+Z 或点击撤销", Ui.Warning);
         }
 
         void UndoLast()
@@ -749,7 +842,7 @@ namespace QuickReminder.UI
             btnUndo.Enabled = true;
             host.SaveStore();
             RefreshList();
-            SetStatus("已清除已完成任务 · 可撤销", Color.FromArgb(180, 83, 9));
+            SetStatus("已清除已完成任务 · 可撤销", Ui.Warning);
         }
 
         void OpenManage()
@@ -802,21 +895,73 @@ namespace QuickReminder.UI
             dragSrc = (idx >= 0 && idx < visible.Count) ? visible[idx] : null;
         }
 
+        void Lst_MouseClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            int idx = lst.IndexFromPoint(e.Location);
+            if (idx < 0 || idx >= visible.Count) return;
+            TaskItem it = visible[idx];
+            int depth = store.VisibleDepth(it, visible);
+            int boxX = 28 + depth * 20;
+            Rectangle box = new Rectangle(boxX, idx * lst.ItemHeight + 21, 18, 18);
+            if (box.Contains(e.Location))
+            {
+                ToggleItem(it);
+            }
+        }
+
         void Lst_MouseMove(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || dragSrc == null) return;
-            Size sz = SystemInformation.DragSize;
-            Rectangle r = new Rectangle(dragStart.X - sz.Width / 2, dragStart.Y - sz.Height / 2, sz.Width, sz.Height);
-            if (r.Contains(e.Location)) return;
-            TaskItem src = dragSrc;
-            dragSrc = null;
-            lst.DoDragDrop(src, DragDropEffects.Move);
+            if (e.Button == MouseButtons.Left && dragSrc != null)
+            {
+                Size sz = SystemInformation.DragSize;
+                Rectangle r = new Rectangle(dragStart.X - sz.Width / 2, dragStart.Y - sz.Height / 2, sz.Width, sz.Height);
+                if (!r.Contains(e.Location))
+                {
+                    TaskItem src = dragSrc;
+                    dragSrc = null;
+                    lst.DoDragDrop(src, DragDropEffects.Move);
+                    return;
+                }
+            }
+            int idx = lst.IndexFromPoint(e.Location);
+            if (idx < 0 || idx >= visible.Count) idx = -1;
+            if (idx != hoverIndex)
+            {
+                int old = hoverIndex;
+                hoverIndex = idx;
+                InvalidateRow(old);
+                InvalidateRow(hoverIndex);
+            }
+        }
+
+        void UpdateHoverFromPointer()
+        {
+            if (!lst.IsHandleCreated || !lst.Visible) return;
+            int idx = lst.IndexFromPoint(lst.PointToClient(Cursor.Position));
+            if (idx < 0 || idx >= visible.Count) idx = -1;
+            if (idx != hoverIndex)
+            {
+                int old = hoverIndex;
+                hoverIndex = idx;
+                InvalidateRow(old);
+                InvalidateRow(hoverIndex);
+            }
+        }
+
+        void InvalidateRow(int index)
+        {
+            if (!lst.IsHandleCreated || index < 0 || index >= lst.Items.Count) return;
+            Rectangle r = lst.GetItemRectangle(index);
+            if (r.Width > 0 && r.Height > 0) lst.Invalidate(r);
         }
 
         void Lst_DragOver(object sender, DragEventArgs e)
         {
             Point p = lst.PointToClient(new Point(e.X, e.Y));
             int idx = lst.IndexFromPoint(p);
+            int oldDrop = dropIndex;
+            bool oldChild = dragAsChild;
             if (idx < 0 || idx >= visible.Count)
             {
                 dropIndex = -1;
@@ -826,11 +971,19 @@ namespace QuickReminder.UI
             {
                 dropIndex = idx;
                 int depth = store.VisibleDepth(visible[idx], visible);
-                int leftEdge = 10 + depth * 18;
-                dragAsChild = p.X >= leftEdge && p.X < leftEdge + 80;
+                int leftEdge = 22 + depth * 20;
+                dragAsChild = p.X >= leftEdge && p.X < leftEdge + 120;
             }
             e.Effect = DragDropEffects.Move;
-            lst.Invalidate();
+            if (oldDrop != dropIndex)
+            {
+                InvalidateRow(oldDrop);
+                InvalidateRow(dropIndex);
+            }
+            else if (oldDrop >= 0 && oldChild != dragAsChild)
+            {
+                InvalidateRow(dropIndex);
+            }
         }
 
         void Lst_DragDrop(object sender, DragEventArgs e)
@@ -838,9 +991,10 @@ namespace QuickReminder.UI
             TaskItem src = e.Data.GetData(typeof(TaskItem)) as TaskItem;
             int idx = dropIndex;
             bool asChild = dragAsChild;
+            int oldDrop = dropIndex;
             dropIndex = -1;
             dragAsChild = false;
-            if (src == null) { lst.Invalidate(); return; }
+            if (src == null) { InvalidateRow(oldDrop); return; }
             if (idx < 0 || idx >= visible.Count)
             {
                 store.SetParent(src, null);
@@ -848,8 +1002,8 @@ namespace QuickReminder.UI
             else
             {
                 TaskItem target = visible[idx];
-                if (target == null || object.ReferenceEquals(target, src)) { lst.Invalidate(); return; }
-                if (store.IsDescendantOrSelf(target, src)) { lst.Invalidate(); return; }
+                if (target == null || object.ReferenceEquals(target, src)) { InvalidateRow(oldDrop); return; }
+                if (store.IsDescendantOrSelf(target, src)) { InvalidateRow(oldDrop); return; }
                 if (asChild) store.SetParent(src, target);
                 else store.SetParent(src, target.Parent);
             }
@@ -896,16 +1050,6 @@ namespace QuickReminder.UI
             base.OnFormClosing(e);
         }
 
-        static void FillRound(Graphics g, Rectangle r, int radius, Color c)
-        {
-            SmoothingMode old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath gp = Ui.RoundRect(r, radius))
-            using (SolidBrush b = new SolidBrush(c))
-                g.FillPath(b, gp);
-            g.SmoothingMode = old;
-        }
-
         static void DrawTaskIcon(Graphics g, Rectangle r, string name, Color color)
         {
             if (string.IsNullOrEmpty(name)) return;
@@ -950,10 +1094,7 @@ namespace QuickReminder.UI
                 }
                 else if (name == "list")
                 {
-                    for (int i = -1; i <= 1; i++)
-                    {
-                        g.DrawLine(p, cx - 6, cy + i * 4, cx + 6, cy + i * 4);
-                    }
+                    for (int i = -1; i <= 1; i++) g.DrawLine(p, cx - 6, cy + i * 4, cx + 6, cy + i * 4);
                 }
                 else if (name == "heart")
                 {
@@ -1021,6 +1162,45 @@ namespace QuickReminder.UI
             g.SmoothingMode = old;
         }
 
+        void Lst_PaintEmpty(object sender, PaintEventArgs e)
+        {
+            if (visible.Count > 0) return;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int cx = lst.ClientSize.Width / 2;
+            int cy = Math.Max(80, lst.ClientSize.Height / 2 - 70);
+            Rectangle art = new Rectangle(cx - 30, cy, 60, 60);
+            Ui.FillRound(g, art, 16, Ui.AccentSoft);
+            using (Pen p = new Pen(Ui.Accent, 2.2F))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                p.LineJoin = LineJoin.Round;
+                g.DrawLine(p, cx - 10, cy + 30, cx + 10, cy + 30);
+                g.DrawLine(p, cx - 6, cy + 22, cx + 6, cy + 22);
+                g.DrawLine(p, cx - 2, cy + 14, cx + 2, cy + 14);
+            }
+            bool filtered = view != TaskView.All || !string.IsNullOrEmpty(searchTxt.Text) ||
+                (listFilter.SelectedIndex > 0) || (tagFilter.SelectedIndex > 0) || filterFrom.HasValue || filterTo.HasValue || filterCompleted.HasValue;
+            string title = filtered ? "当前筛选下没有任务" : "还没有任务";
+            string sub = filtered ? "试试调整搜索关键词或清除筛选条件" : "在下方输入框记录第一条，支持中文时间识别";
+            string hint = "Ctrl+N 新建任务 · Ctrl+F 搜索";
+            Rectangle r1 = new Rectangle(0, cy + 76, lst.ClientSize.Width, 28);
+            Rectangle r2 = new Rectangle(0, cy + 104, lst.ClientSize.Width, 24);
+            Rectangle r3 = new Rectangle(0, cy + 132, lst.ClientSize.Width, 22);
+            using (Font f1 = Ui.Font(12F, FontStyle.Bold))
+            using (Font f2 = Ui.Font(9F))
+            using (Font f3 = Ui.Font(8.5F))
+            {
+                TextRenderer.DrawText(g, title, f1, r1, Ui.TextMain,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, sub, f2, r2, Ui.TextSub,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, hint, f3, r3, Ui.TextFaint,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+
         void Lst_DrawItem(object sender, DrawItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= visible.Count) return;
@@ -1029,61 +1209,66 @@ namespace QuickReminder.UI
             bool done = it.Status == 2;
             DateTime now = DateTime.Now;
             int depth = store.VisibleDepth(it, visible);
-            int ind = 10 + depth * 18;
+            int ind = depth * 20;
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            Color bg = selected ? Ui.SelectedBg : Ui.Bg;
-            if (e.Index == dropIndex)
-                bg = Ui.IsDark ? Color.FromArgb(49, 46, 129) : Color.FromArgb(224, 231, 255);
-            using (SolidBrush b = new SolidBrush(bg))
-                e.Graphics.FillRectangle(b, e.Bounds);
-
-            if (depth > 0)
+            Rectangle row = e.Bounds;
+            Rectangle card = new Rectangle(row.X + 10, row.Y + 4, row.Width - 20, row.Height - 8);
+            Color cardBg = Ui.Surface;
+            Color cardBorder = Ui.Border;
+            if (selected)
             {
-                using (Pen p = new Pen(Ui.Line))
-                {
-                    e.Graphics.DrawLine(p, ind - 9, e.Bounds.Top, ind - 9, e.Bounds.Bottom - 6);
-                    e.Graphics.DrawLine(p, ind - 9, e.Bounds.Top + e.Bounds.Height / 2, ind - 4, e.Bounds.Top + e.Bounds.Height / 2);
-                }
+                cardBg = Ui.AccentSoft;
+                cardBorder = Ui.Accent;
             }
+            else if (e.Index == hoverIndex)
+            {
+                cardBg = Ui.HoverBg;
+                cardBorder = Ui.BorderStrong;
+            }
+            else if (done)
+            {
+                cardBg = Ui.IsDark ? Ui.Surface : Ui.SurfaceAlt;
+            }
+            if (e.Index == dropIndex)
+            {
+                cardBg = Ui.AccentSoft;
+                cardBorder = Ui.Accent;
+            }
+            Ui.DrawCard(g, card, cardBg, cardBorder, Ui.CardRadius);
 
-            string badge;
-            Color badgeBg, badgeFg;
+            int boxX = card.Left + 16 + ind;
+            int boxY = card.Top + (card.Height - 18) / 2;
+            Rectangle box = new Rectangle(boxX, boxY, 18, 18);
+            Color boxBg = done ? Ui.Accent : Ui.InputBg;
+            Color boxBorder = done ? Ui.Accent : (it.Status == 1 ? Ui.Warning : Ui.BorderStrong);
+            Ui.FillRound(g, box, 5, boxBg);
+            using (Pen p = new Pen(boxBorder, 1.4F))
+            using (GraphicsPath gp = Ui.RoundRect(box, 5))
+                g.DrawPath(p, gp);
             if (done)
             {
-                badge = "已完成";
-                badgeBg = Ui.IsDark ? Color.FromArgb(51, 65, 85) : Color.FromArgb(241, 245, 249);
-                badgeFg = Color.FromArgb(148, 163, 184);
+                using (Pen p = new Pen(Ui.OnAccent, 2F))
+                {
+                    p.StartCap = LineCap.Round;
+                    p.EndCap = LineCap.Round;
+                    p.LineJoin = LineJoin.Round;
+                    g.DrawLines(p, new PointF[]
+                    {
+                        new PointF(boxX + 4.5F, boxY + 9F),
+                        new PointF(boxX + 8F, boxY + 12.5F),
+                        new PointF(boxX + 13.5F, boxY + 6F)
+                    });
+                }
             }
             else if (it.Status == 1)
             {
-                badge = "已提醒";
-                badgeBg = Ui.IsDark ? Color.FromArgb(120, 53, 15) : Color.FromArgb(254, 243, 199);
-                badgeFg = Ui.IsDark ? Color.FromArgb(253, 230, 138) : Color.FromArgb(180, 83, 9);
-            }
-            else if (!it.Due.HasValue)
-            {
-                badge = "随记";
-                badgeBg = Ui.IsDark ? Color.FromArgb(51, 65, 85) : Color.FromArgb(241, 245, 249);
-                badgeFg = Ui.IsDark ? Color.FromArgb(203, 213, 225) : Color.FromArgb(71, 85, 105);
-            }
-            else if (it.Due.Value <= now)
-            {
-                badge = "已逾期";
-                badgeBg = Ui.IsDark ? Color.FromArgb(127, 29, 29) : Color.FromArgb(254, 226, 226);
-                badgeFg = Ui.IsDark ? Color.FromArgb(254, 202, 202) : Color.FromArgb(185, 28, 28);
-            }
-            else
-            {
-                badge = "待提醒";
-                badgeBg = Ui.IsDark ? Color.FromArgb(49, 46, 129) : Color.FromArgb(224, 231, 255);
-                badgeFg = Ui.IsDark ? Color.FromArgb(199, 210, 254) : Color.FromArgb(67, 56, 202);
+                using (SolidBrush b = new SolidBrush(Ui.Warning))
+                    g.FillEllipse(b, boxX + 6, boxY + 6, 6, 6);
             }
 
-            Rectangle br = new Rectangle(ind, e.Bounds.Y + (e.Bounds.Height - 20) / 2, 56, 20);
-            FillRound(e.Graphics, br, 6, badgeBg);
-            TextRenderer.DrawText(e.Graphics, badge, badgeFont, br, badgeFg,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-
+            int x = box.Right + 10;
             string timeText;
             Color timeColor;
             if (it.Due.HasValue)
@@ -1092,7 +1277,7 @@ namespace QuickReminder.UI
                     ? it.Due.Value.ToString("MM-dd HH:mm")
                     : it.Due.Value.ToString("yyyy-MM-dd HH:mm");
                 if (done) timeColor = Ui.TextFaint;
-                else if (it.Status == 0 && it.Due.Value <= now) timeColor = Color.FromArgb(220, 38, 38);
+                else if (it.Status == 0 && it.Due.Value <= now) timeColor = Ui.Danger;
                 else timeColor = Ui.TextSub;
             }
             else
@@ -1100,58 +1285,99 @@ namespace QuickReminder.UI
                 timeText = "--";
                 timeColor = Ui.TextFaint;
             }
-            Rectangle tr = new Rectangle(br.Right + 8, e.Bounds.Y, 110, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, timeText, timeFont, tr, timeColor,
+            Rectangle tr = new Rectangle(x, card.Top, 92, card.Height);
+            TextRenderer.DrawText(g, timeText, timeFont, tr, timeColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            x = tr.Right + 2;
 
-            int x = tr.Right + 4;
-            if (it.Icon.Length > 0)
+            string badge = null;
+            Color badgeBg = Ui.NeutralSoft, badgeFg = Ui.TextSub;
+            if (it.Status == 1)
             {
-                Rectangle ir = new Rectangle(x, e.Bounds.Y + (e.Bounds.Height - 16) / 2, 16, 16);
-                DrawTaskIcon(e.Graphics, ir, it.Icon, done ? Ui.TextFaint : Ui.Accent);
-                x += 20;
+                badge = "已提醒"; badgeBg = Ui.WarningSoft; badgeFg = Ui.Warning;
+            }
+            else if (!it.Due.HasValue)
+            {
+                badge = "随记"; badgeBg = Ui.NeutralSoft; badgeFg = Ui.TextSub;
+            }
+            else if (!done && it.Due.Value <= now)
+            {
+                badge = "已逾期"; badgeBg = Ui.DangerSoft; badgeFg = Ui.Danger;
+            }
+            if (badge != null)
+            {
+                Rectangle br = new Rectangle(x, card.Top + (card.Height - 20) / 2, 46, 20);
+                Ui.DrawPill(g, br, badgeBg, badgeFg, badge, badgeFont);
+                x = br.Right + 8;
+            }
+            else
+            {
+                x += 4;
             }
 
+            if (it.Icon.Length > 0)
+            {
+                Rectangle ir = new Rectangle(x, card.Top + (card.Height - 16) / 2, 16, 16);
+                DrawTaskIcon(g, ir, it.Icon, done ? Ui.TextFaint : Ui.Accent);
+                x += 22;
+            }
             if (!done && it.Priority != "normal")
             {
-                Color pc = it.Priority == "high" ? Color.FromArgb(220, 38, 38) : Color.FromArgb(148, 163, 184);
+                Color pc = it.Priority == "high" ? Ui.Danger : Ui.TextFaint;
                 using (SolidBrush b = new SolidBrush(pc))
-                    e.Graphics.FillEllipse(b, x, e.Bounds.Y + e.Bounds.Height / 2 - 3, 6, 6);
+                    g.FillEllipse(b, x, card.Top + card.Height / 2 - 3, 6, 6);
                 x += 12;
             }
 
-            string text = it.Content;
+            int rightLimit = card.Right - 14;
+            Rectangle cr = new Rectangle(x, card.Top, Math.Max(40, rightLimit - x), card.Height);
+            string meta = "";
             if (it.Tags.Count > 0)
             {
-                for (int i = 0; i < it.Tags.Count; i++) text += "  #" + it.Tags[i];
+                for (int i = 0; i < it.Tags.Count; i++) meta += (meta.Length > 0 ? "  " : "") + "#" + it.Tags[i];
             }
-            if (it.ListName.Length > 0) text += "  [" + it.ListName + "]";
-            if (!string.IsNullOrEmpty(it.Note)) text += "  · 备注";
-            if (it.RepeatToken.Length > 0) text += "  " + it.RepeatToken;
+            if (it.ListName.Length > 0) meta += (meta.Length > 0 ? "  " : "") + "[" + it.ListName + "]";
+            if (!string.IsNullOrEmpty(it.Note)) meta += (meta.Length > 0 ? "  " : "") + "备注";
+            if (it.RepeatToken.Length > 0) meta += (meta.Length > 0 ? "  " : "") + it.RepeatToken;
 
-            Rectangle cr = new Rectangle(x, e.Bounds.Y, e.Bounds.Width - x - 10, e.Bounds.Height);
-            Font cf = done ? strikeFont : lst.Font;
+            Font cf = done ? strikeFont : titleFont;
             Color cc = done ? Ui.TextFaint : Ui.TextMain;
-            TextRenderer.DrawText(e.Graphics, text, cf, cr, cc,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            int titleW = 0;
+            if (meta.Length == 0)
+            {
+                TextRenderer.DrawText(g, it.Content, cf, cr, cc,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
+            else
+            {
+                Size ts = TextRenderer.MeasureText(g, it.Content, cf, new Size(4000, card.Height), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                titleW = Math.Min(cr.Width - 40, ts.Width);
+                Rectangle tRect = new Rectangle(cr.Left, cr.Top, Math.Max(20, titleW), cr.Height);
+                TextRenderer.DrawText(g, it.Content, cf, tRect, cc,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                int mx = cr.Left + Math.Min(titleW + 10, cr.Width - 30);
+                Rectangle mRect = new Rectangle(mx, cr.Top + 2, Math.Max(10, cr.Right - mx), cr.Height);
+                TextRenderer.DrawText(g, meta, metaFont, mRect, done ? Ui.TextFaint : Ui.Accent,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            }
 
             if (e.Index == dropIndex)
             {
-                using (Pen p = new Pen(Ui.Accent, 2F))
-                {
-                    if (dragAsChild)
-                        e.Graphics.DrawRectangle(p, br.Left - 2, e.Bounds.Top + 1, 74, e.Bounds.Height - 3);
-                    else
-                        e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-                }
                 if (dragAsChild)
                 {
-                    string tip = "设为子任务";
-                    Rectangle tipR = new Rectangle(br.Left + 2, e.Bounds.Y + 2, 68, 14);
-                    using (SolidBrush b = new SolidBrush(Ui.Accent))
-                        e.Graphics.FillRectangle(b, tipR);
-                    TextRenderer.DrawText(e.Graphics, tip, badgeFont, tipR, Color.White,
+                    Rectangle zone = new Rectangle(card.Left + ind + 10, card.Top + 6, 86, card.Height - 12);
+                    Ui.FillRound(g, zone, 6, Ui.Accent);
+                    TextRenderer.DrawText(g, "设为子任务", badgeFont, zone, Ui.OnAccent,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                }
+                else
+                {
+                    using (Pen p = new Pen(Ui.Accent, 2.2F))
+                    {
+                        p.StartCap = LineCap.Round;
+                        p.EndCap = LineCap.Round;
+                        g.DrawLine(p, card.Left + 12, card.Bottom - 2, card.Right - 12, card.Bottom - 2);
+                    }
                 }
             }
         }
@@ -1162,7 +1388,11 @@ namespace QuickReminder.UI
             {
                 if (badgeFont != null) badgeFont.Dispose();
                 if (timeFont != null) timeFont.Dispose();
+                if (titleFont != null) titleFont.Dispose();
                 if (strikeFont != null) strikeFont.Dispose();
+                if (metaFont != null) metaFont.Dispose();
+                if (summaryFont != null) summaryFont.Dispose();
+                if (titleBigFont != null) titleBigFont.Dispose();
                 if (statusTimer != null) statusTimer.Dispose();
             }
             base.Dispose(disposing);
